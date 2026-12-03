@@ -65,6 +65,8 @@ pub enum ServiceFault {
     FileUnavailable,
     /// The service won't give this file (infringing, not allowed).
     FileRefused,
+    /// The service's scanner flagged the file as a virus, so it won't give it.
+    VirusDetected,
     /// The file is password-protected.
     PasswordNeeded,
     /// Too many requests: slow down (for this long, when the service says).
@@ -107,6 +109,7 @@ impl std::fmt::Display for ServiceFault {
             ServiceFault::IpRefused => "it refuses this connection (a VPN or server address?)",
             ServiceFault::FileUnavailable => "the file is gone or unavailable on the file host",
             ServiceFault::FileRefused => "it won't give this file",
+            ServiceFault::VirusDetected => "it flagged this file as a virus, so it won't give it",
             ServiceFault::PasswordNeeded => "the file is password-protected",
             ServiceFault::TooManyRequests(_) => "too many requests; slowing down",
             ServiceFault::ServiceDown => "it isn't responding",

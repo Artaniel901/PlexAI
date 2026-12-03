@@ -5,6 +5,7 @@
 
 pub mod gdrive;
 mod gofile;
+mod mediafire;
 
 use url::Url;
 
@@ -15,7 +16,7 @@ pub enum Refusal {
     /// Google Drive's own error page (most often: too many downloads of this file lately),
     /// with Google's words, in the language Google chose.
     Drive { message: String },
-    /// The file isn't shared with everyone: sign in to Google (in the browser MDM takes the
+    /// The file isn't shared with everyone: sign in to Google (in the browser PlexAI takes the
     /// cookies from).
     SignIn,
     /// Signed in, but this account has no access (or the owner turned downloading off).
@@ -82,6 +83,9 @@ pub(crate) fn rewrite(url: &Url) -> Option<Url> {
 
 /// What the web page `page` (its first `PAGE_PEEK` bytes), answered 200 at `at`, says.
 pub(crate) fn read_page(at: &Url, page: &[u8]) -> PageSays {
+    if mediafire::is_file_page(at) {
+        return mediafire::read_page(at, &String::from_utf8_lossy(page));
+    }
     if !gdrive::is_drive_host(at) {
         return PageSays::Nothing;
     }
@@ -96,10 +100,10 @@ pub(crate) fn refused(asked: &Url, at: &Url, status: u16) -> Option<Refusal> {
 /// `a` and `b` are one party's hosts (Drive's three): the user's credentials given for one go to
 /// the other, as the browser's own `.google.com` cookies do (see `gdrive::same_party`).
 pub(crate) fn same_party(a: &Url, b: &Url) -> bool {
-    gdrive::same_party(a, b)
+    gdrive::same_party(a, b) || mediafire::same_party(a, b)
 }
 
-/// The User-Agent a site's hosts want instead of MDM's default (Drive: a browser's, see
+/// The User-Agent a site's hosts want instead of PlexAI's default (Drive: a browser's, see
 /// `gdrive::USER_AGENT`). None: the download's own.
 pub(crate) fn user_agent(url: &Url) -> Option<&'static str> {
     gdrive::user_agent(url)
@@ -114,7 +118,7 @@ pub(crate) fn second_look(at: &Url) -> Option<Url> {
 /// `at` is a site's address for a file: a web page from it without a file name is the site
 /// talking, never the file (it is an error, not saved).
 pub(crate) fn expects_file(at: &Url) -> bool {
-    gdrive::expects_file(at)
+    gdrive::expects_file(at) || mediafire::is_file_page(at)
 }
 
 #[cfg(test)]
