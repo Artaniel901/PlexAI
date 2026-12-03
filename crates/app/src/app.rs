@@ -56,7 +56,7 @@ enum Cmd {
     CheckUpdates,
     About,
     TellFriend,
-    /// Help → Support MDM: the creator's GitHub Sponsors page in the browser.
+    /// Help → Support PlexAI: the creator's GitHub Sponsors page in the browser.
     Support,
     Exit,
     Stop,
@@ -216,19 +216,29 @@ fn move_file(from: &std::path::Path, to: &std::path::Path) -> Result<(), String>
 }
 
 /// Whether Move/Rename can take a download now: a finished file, or nothing of it come in yet.
+/// Not while Microsoft Defender's scan waits or runs: it scans the file where it was, and a file
+/// moved from under it would end up unscanned (crate::scan).
 fn can_move(i: &Item) -> bool {
-    i.live.is_none() && (i.status == Status::Complete || i.downloaded == 0)
+    i.live.is_none()
+        && (i.status == Status::Complete || i.downloaded == 0)
+        && !scan_pending(i)
+}
+
+fn scan_pending(i: &Item) -> bool {
+    i.scan.is_some_and(|s| s.pending())
 }
 
 /// What is said when a download can't move, or stays while the others of a selection move.
-fn cant_move_notice() -> (&'static str, String) {
-    (
-        crate::i18n::mark("Move/Rename"),
+fn cant_move_notice(scanning: bool) -> (&'static str, String) {
+    let text = if scanning {
+        // i18n: Move/Rename refused: the finished file is being checked by the antivirus (Microsoft Defender) and must stay where it is until then
+        crate::i18n::t("A file can be moved once Microsoft Defender has scanned it. Try again when the scan is done.")
+    } else {
         crate::i18n::t(
             "Only a finished download, or one not started yet, can be moved. Stop it and finish it first.",
         )
-        .to_owned(),
-    )
+    };
+    (crate::i18n::mark("Move/Rename"), text.to_owned())
 }
 
 /// Where one download of a selection goes in `dir`: a name free there (on disk, what
@@ -362,10 +372,10 @@ fn next_trim(done: u32) -> Duration {
 }
 
 /// Started with the session (#226), the window waits hidden until the notification area is
-/// known: MDM's own tray icon created and a tray there to show it. A desktop's tray can come
-/// after MDM (GNOME's AppIndicator extension at sign-in answered 11.5 s after MDM's icon, on
-/// the lab's VM), and MDM's icon after its own first look: this long they are waited for,
-/// counted from MDM's icon (from the start while it has none), the window still hidden,
+/// known: PlexAI's own tray icon created and a tray there to show it. A desktop's tray can come
+/// after PlexAI (GNOME's AppIndicator extension at sign-in answered 11.5 s after PlexAI's icon, on
+/// the lab's VM), and PlexAI's icon after its own first look: this long they are waited for,
+/// counted from PlexAI's icon (from the start while it has none), the window still hidden,
 /// before it shows minimized.
 const TRAY_GRACE: Duration = Duration::from_secs(30);
 
@@ -374,15 +384,15 @@ const TRAY_GRACE: Duration = Duration::from_secs(30);
 enum AtLogin {
     /// Not known yet: hidden, looked at again in a second.
     Wait,
-    /// MDM's icon is in a notification area: the window stays hidden there.
+    /// PlexAI's icon is in a notification area: the window stays hidden there.
     Tray,
     /// No notification area within [`TRAY_GRACE`]: shown, minimized.
     Minimize,
 }
 
-/// `since` the start, and since MDM's tray `icon` was created (None: not yet): whether a tray
+/// `since` the start, and since PlexAI's tray `icon` was created (None: not yet): whether a tray
 /// `host` shows it (Windows, macOS: always one; Linux: a StatusNotifierWatcher, #59). The
-/// grace counts from the icon, so a slow start of MDM's own doesn't eat the desktop's time.
+/// grace counts from the icon, so a slow start of PlexAI's own doesn't eat the desktop's time.
 fn at_login(since: Duration, icon: Option<Duration>, host: bool) -> AtLogin {
     if icon.is_some() && host {
         AtLogin::Tray
@@ -466,7 +476,7 @@ pub struct App {
     /// Options was asked for from outside (the extension's Button settings..., `/show`): it comes
     /// to the front once shown, or it would open behind the browser (#77).
     raise_options: bool,
-    /// When MDM started (the update check waits a few seconds after it).
+    /// When PlexAI started (the update check waits a few seconds after it).
     started: Instant,
     /// When this run last checked for updates by itself (seconds since the epoch).
     update_checked_this_run: Option<i64>,
@@ -595,7 +605,7 @@ pub struct App {
     trim_when_hidden: Option<Instant>,
     trims_since_hidden: u32,
     /// Started with the session, the window hidden until the notification area is known
-    /// (#226, [`at_login`]): when, when MDM's tray icon was first seen, and when it was last
+    /// (#226, [`at_login`]): when, when PlexAI's tray icon was first seen, and when it was last
     /// looked at.
     at_login: Option<Instant>,
     at_login_icon: Option<Instant>,
@@ -615,6 +625,12 @@ pub struct App {
     confirm_queue_delete: Option<(usize, dialogs::Confirm)>,
     /// Redownload, asking first: the download and the question.
     confirm_redownload: Option<(u64, dialogs::Confirm)>,
+    /// Finished files waiting for Microsoft Defender, one scanned at a time (crate::scan).
+    scans: crate::scan::Queue,
+    /// Scanning finished downloads, offered once: the download that brought it up.
+    /// The once-asked "scan finished downloads?" and the downloads that finished meanwhile
+    /// (held, crate::scan::Status::Asking, until the answer).
+    scan_offer: Option<(Vec<u64>, dialogs::Confirm)>,
     /// A duplicate address asking what to do: the download already there, what was being added.
     duplicate: Option<(u64, Pending, dialogs::Duplicate)>,
     /// Duplicates that came while one was being asked about, next in turn.
@@ -751,29 +767,26 @@ pub(crate) fn mark_finished(
         .name("mark-downloaded".into())
         .spawn(move || {
             for f in files.iter().filter(|f| f.is_file()) {
-                #[cfg(windows)]
-                crate::win32::mark_downloaded(f, &url, referrer.as_deref());
-                #[cfg(unix)]
-                crate::unix::mark_downloaded(f, &url, referrer.as_deref());
+                // Logged by `mark::path`; a video's own item does not wait for this thread.
+                let _ = crate::mark::path(f, &url, referrer.as_deref());
             }
         })
         .ok()
 }
 
-/// Marks each file the engine starts writing as downloaded from the web (Mark-of-the-Web, macOS'
-/// quarantine: win32 / unix `mark_downloaded`), as browsers mark theirs. Only http(s) addresses
-/// (an FTP address may carry its login).
+/// Marks each file the engine starts writing as downloaded from the web or over FTP
+/// (`crate::mark`: Mark-of-the-Web, macOS' quarantine), as browsers mark theirs. The web's address
+/// is kept whole; an FTP file is marked by its host alone, whose address may carry its login.
 pub(crate) fn mark_hook(url: &url::Url, referrer: Option<&str>) -> mdm_engine::FileHook {
-    let web = matches!(url.scheme(), "http" | "https");
-    let (url, referrer) = (url.to_string(), referrer.map(str::to_owned));
+    let origin = crate::mark::origin(url);
+    let referrer = referrer.map(str::to_owned);
     mdm_engine::FileHook::new(move |path: &std::path::Path| {
-        if !web {
+        let Some(origin) = origin.as_deref() else {
+            // Not from the network: a local file, a magnet link's trackers.
             return;
-        }
-        #[cfg(windows)]
-        crate::win32::mark_downloaded(path, &url, referrer.as_deref());
-        #[cfg(unix)]
-        crate::unix::mark_downloaded(path, &url, referrer.as_deref());
+        };
+        // A failure is kept by `mark::path` for the download to tell (`mark::take_failure`).
+        let _ = crate::mark::path(path, origin, referrer.as_deref());
     })
 }
 
@@ -809,6 +822,17 @@ fn drive_file_behind_player(cmd: &ipc::Command) -> Option<String> {
         .as_deref()
         .filter(|r| googles == Some(true) && drive_file(r))
         .map(str::to_owned)
+}
+
+/// F-02: whether `url` is a Google Drive file whose "can't scan this file for viruses" page is
+/// not shown. Drive shows that page (its "Download anyway" button) only for the files it can't
+/// scan, and the request `gdrive::rewrite` makes carries the page's confirmation up front
+/// (`confirm=t`), so when the file has that page the user never sees it. Whether this file has
+/// one isn't known here: Drive decides it, and the page only comes instead of the file. So a
+/// warning built on this keeps the page hypothetical and never says it was skipped.
+fn drive_scan_skipped(url: &url::Url) -> bool {
+    use mdm_engine::sites::gdrive;
+    gdrive::parse(url).is_some_and(|l| l.kind == gdrive::Kind::File)
 }
 
 pub fn auth_headers(login: Option<&(String, String)>) -> HeaderMap {
@@ -993,7 +1017,7 @@ impl App {
         }
         // "Launch on startup" is whatever the Run key says (the installer may have set it); on
         // Linux and macOS, the autostart entry / LaunchAgent.
-        // An entry written before #226 (by versions before 0.5.0, or by their installer) starts MDM
+        // An entry written before #226 (by versions before 0.5.0, or by their installer) starts PlexAI
         // with its window in front: written again, with the argument that starts it in the
         // notification area. Only an entry for this very program (not one a copy elsewhere
         // wrote), and never by a portable copy, which writes nothing outside its folder.
@@ -1039,6 +1063,15 @@ impl App {
                 && crate::model::custom(id).is_none()
             {
                 i.category = Category::General;
+            }
+        }
+        // A scan the last run didn't finish runs again, while scans are on (crate::scan).
+        let mut scans = crate::scan::Queue::default();
+        let scanning = settings.scan_downloads && crate::scan::available();
+        for i in &mut items {
+            i.scan = crate::scan::resume(i.scan, scanning && i.status == Status::Complete);
+            if i.scan == Some(crate::scan::Status::Queued) {
+                i.scan_ticket = scans.enqueue(i.id, i.dest.clone());
             }
         }
         let mut list = list::ListState::default();
@@ -1183,6 +1216,8 @@ impl App {
             confirm_delete: None,
             confirm_queue_delete: None,
             confirm_redownload: None,
+            scans,
+            scan_offer: None,
             duplicate: None,
             duplicates_waiting: Default::default(),
             duplicate_cleared: false,
@@ -1597,7 +1632,9 @@ impl App {
                         size: i.size.unwrap_or(i.downloaded),
                         dont_show: false,
                         notices: i.notices.clone(),
+                        scan: i.scan,
                         seen: false,
+                        warned: Default::default(),
                     });
                 }
             } else if !live {
@@ -1708,6 +1745,25 @@ impl App {
         // The browser had started it: the host is already sending the file (#44).
         item.direct = crate::debrid::browser_started(&context);
         item.context = context;
+        // F-02: Drive's page that says it can't scan the file for viruses is not shown, because
+        // the confirmation PlexAI's request carries up front skips it (`drive_scan_skipped`).
+        // Whether this file has that page at all isn't known, so both the log and the notice say
+        // the page isn't shown rather than that it was skipped; a script that asked for no
+        // dialog (`/n`) gets the log entry alone.
+        if drive_scan_skipped(&item.url) {
+            item.note(
+                // i18n: a download's event log entry: Google Drive's page warning that it can't scan the file for viruses is not shown, because PlexAI confirms the download itself
+                crate::i18n::t("Google Drive's virus-scan warning page is not shown (PlexAI confirms the download itself)"),
+            );
+            if !item.context.silent {
+                self.notice = Some((
+                    crate::i18n::mark("Virus-scan warning not shown"),
+                    // i18n: a warning about a download from Google Drive: Google's page saying it can't scan this file is not shown; it only exists for the files Google can't scan, so whether this file had one is unknown
+                    crate::i18n::t("PlexAI confirms Google Drive downloads itself, so Google's virus-scan warning page is not shown. Google has that page only for the files it can't scan: if this file is one of them, you won't see its warning, so check that you trust whoever shared the file before you open it.")
+                        .to_owned(),
+                ));
+            }
+        }
         self.items.push(item);
         self.dirty = true;
         id
@@ -1732,7 +1788,7 @@ impl App {
     /// everything running stops (its connections were held to the route before, or to none;
     /// sockets that are bound can't leak, this is so they don't wait for a timeout) and the
     /// torrent session with it; what was stopped so starts again once the route lets it.
-    /// Each frame (#44): the debrid accounts set up again when they, or MDM's network settings
+    /// Each frame (#44): the debrid accounts set up again when they, or PlexAI's network settings
     /// (the API calls take the same proxy, DNS and adapter), changed; then the services' host
     /// lists read, off the window's thread. No account: no request at all.
     fn debrid_tick(&mut self) {
@@ -1855,6 +1911,7 @@ impl App {
         let limits = self.settings.sharing_limits();
         let mut changed = false;
         let mut hashes = std::collections::HashSet::new();
+        let mut rechecked = Vec::new();
         for i in self.items.iter_mut() {
             let Some(spec) = i.torrent.as_mut() else {
                 continue;
@@ -1929,6 +1986,10 @@ impl App {
                     i.size = Some(st.total);
                     let whole = st.total > 0 && st.done >= st.total;
                     if whole {
+                        // Found whole by a check, not by downloading: scanned all the same.
+                        if i.status != Status::Complete {
+                            rechecked.push(i.id);
+                        }
                         i.status = Status::Complete;
                         if report && i.live.is_none() && stop_after_recheck {
                             let t2 = t.clone();
@@ -1946,6 +2007,9 @@ impl App {
                 }
                 self.dirty = true;
             }
+        }
+        for id in rechecked {
+            self.scan_finished(id);
         }
         self.accountant.keep(&hashes);
         if changed && self.account_saved.elapsed() >= Duration::from_secs(10) {
@@ -2045,7 +2109,7 @@ impl App {
                     ctx.set_zoom_factor(z);
                 }
             }
-            // The system's graphics API's device lost on purpose (Direct3D, Vulkan, Metal); MDM
+            // The system's graphics API's device lost on purpose (Direct3D, Vulkan, Metal); PlexAI
             // starts again (renderer.rs).
             #[cfg(gpu)]
             "renderer-lost" if crate::offscreen() => crate::renderer::test_device_lost(),
@@ -2297,7 +2361,7 @@ impl App {
             }
             return;
         }
-        // The startup entry's (#226): this start began in the tray (main.rs), or MDM already
+        // The startup entry's (#226): this start began in the tray (main.rs), or PlexAI already
         // ran; either way the window stays where it is.
         if cmd.startup {
             return;
@@ -2506,7 +2570,7 @@ impl App {
                 None if ua.is_empty() => Options::default().user_agent,
                 None => ua.to_owned(),
             },
-            // The browser's User-Agent may be refused on this connection (#372): MDM's own
+            // The browser's User-Agent may be refused on this connection (#372): PlexAI's own
             // (Options' or the default) is tried once then, as Add URL would.
             agent_fallback: context.user_agent.is_some().then(|| {
                 if ua.is_empty() {
@@ -3310,6 +3374,11 @@ impl App {
         if target == item.dest {
             return;
         }
+        // A scan begun since Move/Rename was asked (Save As still open): the file stays.
+        if scan_pending(item) {
+            self.notice = Some(cant_move_notice(true));
+            return;
+        }
         if item.status != Status::Complete {
             if item.downloaded == 0 {
                 take_place(item, target);
@@ -3792,7 +3861,7 @@ impl App {
             item.note(crate::i18n::fmt(
                 // i18n: event log: a torrent goes through the user's debrid account, not to peers; {service} its name ("Real-Debrid")
                 crate::i18n::t(
-                    "Through {service}: the service downloads the torrent, then MDM its files",
+                    "Through {service}: the service downloads the torrent, then PlexAI its files",
                 ),
                 &[("service", service.name())],
             ));
@@ -4040,7 +4109,7 @@ impl App {
         }
     }
 
-    /// Fetch feed `id` in the background (once at a time), with MDM's own connection settings.
+    /// Fetch feed `id` in the background (once at a time), with PlexAI's own connection settings.
     fn rss_fetch(&mut self, id: u64) {
         let Some(feed) = self.rss.feeds.iter().find(|f| f.id == id) else {
             return;
@@ -4062,7 +4131,7 @@ impl App {
                     };
                     match crate::torrents::fetch_small(remote, crate::rss::MAX_FEED).await {
                         Ok(Some(bytes)) => crate::rss::parse(&String::from_utf8_lossy(&bytes)),
-                        // i18n: RSS: a feed bigger than MDM reads (5 MB)
+                        // i18n: RSS: a feed bigger than PlexAI reads (5 MB)
                         Ok(None) => Err(crate::i18n::t("larger than a feed can be").to_owned()),
                         Err(e) => Err(e),
                     }
@@ -4173,7 +4242,7 @@ impl App {
             self.rss.note(
                 now,
                 crate::i18n::fmt(
-                    // i18n: RSS feeds window, under the rules: not added, because files of its names are already in the folder (MDM never writes into them unasked)
+                    // i18n: RSS feeds window, under the rules: not added, because files of its names are already in the folder (PlexAI never writes into them unasked)
                     crate::i18n::t(
                         "{title}: not added: files of its names are already in {folder}",
                     ),
@@ -4399,7 +4468,7 @@ impl App {
             return line(&ApiAnswer { api: on });
         } else if !self.settings.automation_api {
             return line(&ErrorAnswer {
-                error: "the automation API is off (misterdownloadmanager-cli api on)".into(),
+                error: "the automation API is off (plexai-cli api on)".into(),
                 code: Some(ipc::api::API_OFF.into()),
             });
         }
@@ -4496,7 +4565,7 @@ impl App {
         }
     }
 
-    /// `{"pair": true}` (`misterdownloadmanager-cli pair`, #157): a new pairing code, the
+    /// `{"pair": true}` (`plexai-cli pair`, #157): a new pairing code, the
     /// page's addresses and a QR code for a terminal; an error while the remote control is off
     /// or not listening.
     pub fn pair_answer(&mut self) -> String {
@@ -4613,7 +4682,7 @@ impl App {
             .ok()
             .filter(mdm_engine::supported)
         else {
-            return fail("unsupported", "not an address MDM downloads");
+            return fail("unsupported", "not an address PlexAI downloads");
         };
         // Already in the list: no one at the computer to ask, so Options' choice, with "ask"
         // taken as "add it again" (under a numbered name).
@@ -4776,6 +4845,10 @@ impl App {
             crate::unix::set_run_at_startup(new.launch_on_startup);
         }
         self.settings = new;
+        // Chosen in Options: the first finished download no longer asks.
+        if self.settings.scan_downloads {
+            self.settings.scan_asked = true;
+        }
         crate::regional::set(&self.settings.regional);
         // Options → Remote: listening started, stopped or moved.
         if let Some(r) = &self.remote {
@@ -5036,7 +5109,9 @@ impl App {
             return;
         };
         if i.status == Status::Complete {
-            crate::dialogs::open_file(&i.dest);
+            if i.may_open() {
+                crate::dialogs::open_file(&i.dest);
+            }
         } else if !self.progress.iter().any(|p| p.id == id) {
             self.progress
                 .push(Progress::new(id, self.settings.show_complete));
@@ -5184,7 +5259,7 @@ impl App {
             Cmd::AddThemeFile => {
                 // i18n: title of the file dialog of View → Theme → Add a theme file
                 let title = crate::i18n::t("Add a theme file").to_owned();
-                // i18n: the kind of file View → Theme → Add a theme file lists: MDM's themes (TOML, JSON), Base16 schemes (YAML) and pywal's colors.json
+                // i18n: the kind of file View → Theme → Add a theme file lists: PlexAI's themes (TOML, JSON), Base16 schemes (YAML) and pywal's colors.json
                 let kinds = crate::i18n::t("Themes and colour schemes").to_owned();
                 let all = crate::i18n::t("All files").to_owned();
                 // Where pywal writes its colours, when it has: the first place to look.
@@ -5262,7 +5337,10 @@ impl App {
                 }
             }
             Cmd::OpenWith => {
-                if let Some(d) = dest {
+                let may = target
+                    .and_then(|id| self.items.iter().find(|i| i.id == id))
+                    .is_none_or(Item::may_open);
+                if let Some(d) = dest.filter(|_| may) {
                     dialogs::open_with(&d);
                 }
             }
@@ -5498,6 +5576,117 @@ impl App {
         }
     }
 
+    /// A download just finished: its file goes to Microsoft Defender when scans are on
+    /// (crate::scan), and the first one brings the offer to turn them on; it, and any that
+    /// finish while that is asked, wait for the answer. A file, or the folder of a download of
+    /// several (a torrent's, a gallery's): Defender scans everything in it.
+    fn scan_finished(&mut self, id: u64) {
+        let Some(item) = self.item(id) else { return };
+        item.scan = None;
+        if !item.dest.exists() || !crate::scan::available() {
+            return;
+        }
+        if self.settings.scan_downloads {
+            self.queue_scan(id);
+        } else if let Some((held, _)) = &mut self.scan_offer {
+            held.push(id);
+            self.hold_for_offer(id);
+        } else if !self.settings.scan_asked && !self.headless && !crate::offscreen() {
+            self.hold_for_offer(id);
+            self.scan_offer = Some((
+                vec![id],
+                dialogs::Confirm::new(
+                    crate::i18n::mark("Microsoft Defender"),
+                    // i18n: asked once, after the first finished download; Microsoft Defender is Windows' antivirus; "Options → Downloads" is where the setting is
+                    crate::i18n::t("Scan finished downloads with Microsoft Defender? PlexAI then opens a file only once its scan is done, and not at all after an alert. A large file takes a while to scan. A scan that finds nothing is no proof a file is safe. You can change this in Options → Downloads.")
+                        .to_owned(),
+                ),
+            ));
+        }
+    }
+
+    fn hold_for_offer(&mut self, id: u64) {
+        if let Some(item) = self.item(id) {
+            item.scan = Some(crate::scan::Status::Asking);
+        }
+        self.dirty = true;
+    }
+
+    /// The offer answered: the downloads it held are scanned (`yes`), or let go.
+    fn offer_answered(&mut self, held: Vec<u64>, yes: bool) {
+        for id in held {
+            let Some(item) = self.item(id) else { continue };
+            if item.scan != Some(crate::scan::Status::Asking) {
+                continue; // Downloaded again or removed meanwhile.
+            }
+            item.scan = None;
+            let scan = yes && item.status == Status::Complete && item.dest.exists();
+            self.dirty = true;
+            if scan {
+                self.queue_scan(id);
+            }
+        }
+    }
+
+    fn queue_scan(&mut self, id: u64) {
+        let Some(dest) = self.item(id).map(|i| i.dest.clone()) else {
+            return;
+        };
+        let ticket = self.scans.enqueue(id, dest);
+        if let Some(item) = self.item(id) {
+            item.scan = Some(crate::scan::Status::Queued);
+            item.scan_ticket = ticket;
+            // i18n: a download's event log entry: the finished file waits its turn to be checked by the antivirus
+            item.note(crate::i18n::t("Waiting for Microsoft Defender's scan"));
+        }
+        self.dirty = true;
+    }
+
+    /// Scans started and answered (crate::scan): into their rows, their event logs, and an
+    /// alert said in a message.
+    fn scan_tick(&mut self, ctx: &egui::Context) {
+        use crate::scan::{Event, Status as Scan};
+        let events = self
+            .scans
+            .poll_with(|work| crate::scan::start(work.path.clone()));
+        for event in events {
+            let (id, ticket, scan, detail) = match event {
+                Event::Started { id, ticket } => (id, ticket, Scan::Scanning, None),
+                Event::Finished {
+                    id,
+                    ticket,
+                    outcome,
+                } => (id, ticket, outcome.status, outcome.detail),
+            };
+            // A newer scan of this download (downloaded again) is the one that counts.
+            let Some(item) = self.item(id).filter(|i| i.scan_ticket == ticket) else {
+                continue;
+            };
+            item.scan = Some(scan);
+            item.open_unscanned.set(false);
+            if scan != Scan::Scanning {
+                item.note(match &detail {
+                    Some(detail) => format!("{} ({detail})", scan.text()),
+                    None => scan.text().to_owned(),
+                });
+            }
+            let name = crate::i18n::isolate(&item.file_name);
+            if let Some(detail) = detail {
+                tracing::warn!("Microsoft Defender scan of download {id}: {scan:?}, {detail}");
+            }
+            if scan == Scan::Attention && !self.headless {
+                self.notice = Some((
+                    crate::i18n::mark("Microsoft Defender"),
+                    format!("{name}: {}", scan.text()),
+                ));
+            }
+            self.dirty = true;
+        }
+        if self.scans.busy() {
+            ctx.request_repaint_after(Duration::from_millis(500));
+        }
+    }
+
     /// Pull engine progress into the rows; open "Download complete" when one finishes.
     fn poll(&mut self, ctx: &egui::Context) {
         self.poll_moves();
@@ -5541,7 +5730,9 @@ impl App {
             for q in self.queues.iter_mut().filter(|q| !q.sync) {
                 q.items.retain(|x| x != id);
             }
+            self.scan_finished(*id);
         }
+        self.scan_tick(ctx);
         if self.extracts.poll(&mut self.items, ctx) {
             self.dirty = true;
         }
@@ -5572,7 +5763,9 @@ impl App {
                     size: i.size.unwrap_or(i.downloaded),
                     dont_show: false,
                     notices: i.notices.clone(),
+                    scan: i.scan,
                     seen: false,
+                        warned: Default::default(),
                 });
             }
         }
@@ -5624,10 +5817,10 @@ impl App {
                 Err(e) => {
                     if self.save_failed.as_ref() != Some(&e) {
                         self.notice = Some((
-                            crate::i18n::mark("Mister Download Manager"),
+                            crate::i18n::mark("PlexAI"),
                             crate::i18n::fmt(
                                 crate::i18n::t(
-                                    "The download list could not be saved: {error}. Changes are kept while MDM runs.",
+                                    "The download list could not be saved: {error}. Changes are kept while PlexAI runs.",
                                 ),
                                 &[("error", &e)],
                             ),
@@ -5803,7 +5996,7 @@ impl App {
                     true,
                     self.settings.dark_mode_support,
                 ),
-                // MDM's (#60): dark whatever the system says (a desktop that reports nothing).
+                // PlexAI's (#60): dark whatever the system says (a desktop that reports nothing).
                 I(
                     // i18n: View menu: a check item; dark mode on, whatever the system's setting
                     "Always dark",
@@ -5839,7 +6032,7 @@ impl App {
                 I("&Keyboard shortcuts", Cmd::Shortcuts, true, false),
                 Sep,
                 I(
-                    "Mister Download Manager &Home Page",
+                    "PlexAI &Home Page",
                     Cmd::HelpPage(""),
                     true,
                     false,
@@ -5848,13 +6041,13 @@ impl App {
                 Sep,
                 I("Check for &updates...", Cmd::CheckUpdates, true, false),
                 Sep,
-                I("&About Mister Download Manager", Cmd::About, true, false),
+                I("&About PlexAI", Cmd::About, true, false),
                 I("Tell a &friend", Cmd::TellFriend, true, false),
-                // MDM's, not IDM's: the creator's GitHub Sponsors page, asked for only.
-                I("Support &MDM", Cmd::Support, true, false),
+                // PlexAI's, not IDM's: the creator's GitHub Sponsors page, asked for only.
+                I("Support &PlexAI", Cmd::Support, true, false),
             ],
         };
-        // View → Theme (MDM's, #45), after Always dark; then Draw with (#89, #206), where wgpu is
+        // View → Theme (PlexAI's, #45), after Always dark; then Draw with (#89, #206), where wgpu is
         // built (Windows, Linux, macOS: renderer.rs).
         if let Some(at) = menu
             .iter()
@@ -5876,7 +6069,9 @@ impl App {
         let mut items = Vec::new();
         let mut files = false;
         let on = |id: &str| chosen == id;
-        // i18n: View → Theme: MDM's own look, the default (IDM's layout, Windows 11's controls)
+        // i18n: View → Theme: PlexAI's own look, the default (IDM's layout, Windows 11's controls)
+        // i18n: View → Theme: PlexAI's own look (charcoal, cyan, emerald), a name: keep "PlexAI" as written
+        items.push(Radio("PlexAI", Cmd::Theme("plexai"), true, on("plexai")));
         items.push(Radio("Classic", Cmd::Theme("classic"), true, on("classic")));
         // i18n: View → Theme: the system's own colours (its accent colour, its high contrast)
         items.push(Radio("Native", Cmd::Theme("native"), true, on("native")));
@@ -5921,7 +6116,7 @@ impl App {
         items.push(I("Add a theme file…", Cmd::AddThemeFile, true, false));
         // i18n: View → Theme: opens the folder where theme files go (TOML or JSON)
         items.push(I("Open themes folder", Cmd::OpenThemesFolder, true, false));
-        // i18n: View menu: submenu choosing MDM's look (colours, sizes, icons): Classic, Native…
+        // i18n: View menu: submenu choosing PlexAI's look (colours, sizes, icons): Classic, Native…
         Sub("Theme", true, items)
     }
 
@@ -5937,7 +6132,7 @@ impl App {
                 MenuEntry::Radio(label, Cmd::InterfaceSize(p), true, p == now)
             })
             .collect();
-        // i18n: View menu: submenu choosing how large MDM draws its windows and text (100 % to 200 %), as a browser's zoom
+        // i18n: View menu: submenu choosing how large PlexAI draws its windows and text (100 % to 200 %), as a browser's zoom
         MenuEntry::Sub("&Interface size", true, items)
     }
 
@@ -5995,22 +6190,22 @@ impl App {
                     match why {
                         // i18n: View → Draw with: a greyed note under "… didn't start here"; why: no graphics card here has a driver for that graphics system ("it")
                         Why::NoAdapter => off("No graphics card here has a driver for it"),
-                        // i18n: View → Draw with: a greyed note under "… didn't start here"; why: the window stayed empty, so MDM started again with OpenGL
+                        // i18n: View → Draw with: a greyed note under "… didn't start here"; why: the window stayed empty, so PlexAI started again with OpenGL
                         Why::NoFirstFrame => off("Its first frame didn't show within 10 seconds"),
-                        // i18n: View → Draw with: a greyed note under "… didn't start here"; why: MDM crashed or was closed while starting with it
+                        // i18n: View → Draw with: a greyed note under "… didn't start here"; why: PlexAI crashed or was closed while starting with it
                         Why::EndedEarly => off("Its last start ended before its first frame"),
                         // i18n: View → Draw with: a greyed note under "… didn't start here"; why: the graphics card stopped working twice (a driver update or reset)
                         Why::LostTwice => off("The graphics card was lost twice in 10 minutes"),
-                        // i18n: View → Draw with: a greyed note under "… didn't start here"; why: another error, written in MDM's log
+                        // i18n: View → Draw with: a greyed note under "… didn't start here"; why: another error, written in PlexAI's log
                         Why::Other => off("It couldn't start: the log says why"),
                     }
                 }
-                // i18n: View → Draw with: a greyed note under the choices; the choice takes effect when MDM is started again
-                None => off("Applies the next time MDM starts"),
+                // i18n: View → Draw with: a greyed note under the choices; the choice takes effect when PlexAI is started again
+                None => off("Applies the next time PlexAI starts"),
             };
             items.push(last);
         }
-        // i18n: View menu: submenu choosing what draws MDM's windows: OpenGL, or Direct3D, Vulkan or Metal (graphics systems)
+        // i18n: View menu: submenu choosing what draws PlexAI's windows: OpenGL, or Direct3D, Vulkan or Metal (graphics systems)
         Sub("Draw with", true, items)
     }
 
@@ -7003,7 +7198,7 @@ impl App {
                 Popup::Node(node) => (self.node_entries(node), None),
                 Popup::DropTarget => (
                     vec![
-                        MenuEntry::Item("Show Mister Download Manager", Cmd::ShowMain, true, false),
+                        MenuEntry::Item("Show PlexAI", Cmd::ShowMain, true, false),
                         MenuEntry::Item("&Add new download", Cmd::AddUrl, true, false),
                         MenuEntry::Sep,
                         MenuEntry::Item("Hide drop target", Cmd::ToggleDropTarget, true, false),
@@ -7210,7 +7405,9 @@ impl App {
                 size: i.size.unwrap_or(i.downloaded),
                 dont_show: false,
                 notices: i.notices.clone(),
+                scan: i.scan,
                 seen: false,
+                        warned: Default::default(),
             });
         } else if i.live.is_none() {
             self.start(id, true);
@@ -7482,9 +7679,9 @@ impl App {
                     ctx,
                 );
             } else {
-                // A file MDM can't download or import (a picture, a program).
+                // A file PlexAI can't download or import (a picture, a program).
                 self.notice = Some((
-                    crate::i18n::mark("Mister Download Manager"),
+                    crate::i18n::mark("PlexAI"),
                     crate::i18n::fmt(
                         crate::i18n::t(
                             "Nothing to download in {item}: drop links, a .torrent file, or a list of addresses (.txt, .ef2).",
@@ -7734,7 +7931,11 @@ impl App {
         item.downloaded = 0;
         item.status = Status::Stopped;
         item.error = None;
+        item.scan = None;
+        // An earlier scan's answer, still to come, no longer counts.
+        item.scan_ticket = 0;
         item.note(crate::i18n::t("Downloading again from the start"));
+        self.scans.forget(id);
         self.dirty = true;
         self.start(id, true);
     }
@@ -7747,7 +7948,7 @@ impl App {
         };
         if !can_move(item) {
             // Said, not silently ignored (F2, Ctrl+M on a download that can't move).
-            self.notice = Some(cant_move_notice());
+            self.notice = Some(cant_move_notice(scan_pending(item)));
             return;
         }
         let title = crate::i18n::t("Move/Rename").to_owned();
@@ -7775,7 +7976,11 @@ impl App {
             .filter_map(|id| self.items.iter().find(|i| i.id == *id))
             .find(|i| can_move(i));
         let Some(first) = can else {
-            self.notice = Some(cant_move_notice());
+            let scanning = ids
+                .iter()
+                .filter_map(|id| self.items.iter().find(|i| i.id == *id))
+                .any(scan_pending);
+            self.notice = Some(cant_move_notice(scanning));
             return;
         };
         let title = crate::i18n::t("Move/Rename").to_owned();
@@ -7800,13 +8005,14 @@ impl App {
     /// The several downloads' new folder: each that can go goes there, under its own name.
     fn move_many_to(&mut self, ids: Vec<u64>, dir: PathBuf) {
         let mut taken = std::collections::HashSet::new();
-        let mut stay = false;
+        let (mut stay, mut scanning) = (false, false);
         for id in ids {
             let Some(item) = self.items.iter().find(|i| i.id == id) else {
                 continue;
             };
             if !can_move(item) {
                 stay = true;
+                scanning |= scan_pending(item);
                 continue;
             }
             if item.dest.parent() == Some(dir.as_path()) {
@@ -7817,7 +8023,7 @@ impl App {
         }
         self.dirty = true;
         if stay {
-            self.notice = Some(cant_move_notice());
+            self.notice = Some(cant_move_notice(scanning));
         }
     }
 
@@ -7841,7 +8047,7 @@ impl App {
 
     /// IDM looks for a new version once a week; so do we (off: the switch in Check for updates). Found: the
     /// update window says so; otherwise nothing shows.
-    /// The automatic update check: a few seconds after every start, then once a day while MDM
+    /// The automatic update check: a few seconds after every start, then once a day while PlexAI
     /// runs (it was at most once a week). A new version's window comes to the front, as apps
     /// announce theirs. Not in off-screen test runs (their windows stay as asked).
     fn auto_update_check(&mut self, ctx: &egui::Context) {
@@ -7971,7 +8177,7 @@ impl App {
         if let Some(d) = &mut self.updates {
             match d.show(ctx, &self.rt, &mut weekly) {
                 Outcome::Open => {}
-                // Update now: the new copy is going in place; MDM saves and closes for it.
+                // Update now: the new copy is going in place; PlexAI saves and closes for it.
                 Outcome::Done(true) => {
                     self.updates = None;
                     close_for_update = true;
@@ -8114,6 +8320,21 @@ impl App {
                     self.confirm_redownload = None;
                     self.redownload(id);
                 }
+            }
+        }
+        if let Some((_, d)) = &mut self.scan_offer {
+            let answer = d.show(ctx);
+            if !matches!(answer, Outcome::Open)
+                && let Some((held, _)) = self.scan_offer.take()
+            {
+                self.settings.scan_asked = true;
+                self.dirty = true;
+                let yes = matches!(answer, Outcome::Done(()));
+                if yes {
+                    self.settings.scan_downloads = true;
+                }
+                // The downloads that brought the question up or finished while it was asked.
+                self.offer_answered(held, yes);
             }
         }
         if let Some((q, d)) = &mut self.confirm_queue_delete {
@@ -8422,6 +8643,8 @@ impl App {
         }
         let mut torrent_files_selection = None;
         if let Some(d) = &mut self.torrent_files {
+            // The scan as it stands now: its files open once it is done.
+            d.scan = self.items.iter().find(|i| i.id == d.id).and_then(|i| i.scan);
             match d.show(ctx) {
                 Outcome::Open => {
                     torrent_files_selection = d.take_selection().map(|selection| (d.id, selection));
@@ -8677,6 +8900,8 @@ impl App {
         }
         let mut keep = Vec::new();
         for mut c in std::mem::take(&mut self.complete) {
+            // The scan as it stands now: Open works once it is done.
+            c.scan = self.items.iter().find(|i| i.id == c.id).and_then(|i| i.scan);
             match c.show(ctx) {
                 Outcome::Open => keep.push(c),
                 Outcome::Done(()) | Outcome::Closed => {
@@ -8698,7 +8923,7 @@ impl eframe::App for App {
     /// (#162). A command that opens a window gets the UI pass that creates it, minimized or not
     /// (no window is raised or focused for it beyond what the command itself does).
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // MDM's own work: not counted as the graphics API's time to its first frame (#280).
+        // PlexAI's own work: not counted as the graphics API's time to its first frame (#280).
         crate::renderer::own_work_begin();
         self.tick(ctx);
         crate::renderer::own_work_end();
@@ -8761,7 +8986,7 @@ impl App {
             .is_none_or(|t| t.elapsed() > Duration::from_secs(2))
         {
             self.ticked = Some(Instant::now());
-            // For a crash report: what MDM has open and running (sent when it changes).
+            // For a crash report: what PlexAI has open and running (sent when it changes).
             crate::crash::state(
                 self.items.len(),
                 self.items.iter().filter(|i| i.live.is_some()).count(),
@@ -8931,7 +9156,7 @@ impl Drop for App {
     fn drop(&mut self) {
         // An archive being extracted stops; its staging folder goes with it.
         self.extracts.stop();
-        // No wake for a queue MDM won't be there to start (Linux's alarm would outlive it).
+        // No wake for a queue PlexAI won't be there to start (Linux's alarm would outlive it).
         self.wake.clear();
         self.keep_unseen();
         // The feeds as last handed to their saver.
@@ -9106,10 +9331,10 @@ mod at_login_tests {
     fn the_window_waits_for_the_tray_then_stays_there_or_shows_minimized() {
         let s = Duration::from_secs;
         let icon = |d| Some(s(d));
-        // The tray first (Windows, KDE): MDM's icon registered, the window stays hidden.
+        // The tray first (Windows, KDE): PlexAI's icon registered, the window stays hidden.
         assert_eq!(at_login(s(0), icon(0), true), AtLogin::Tray);
-        // The decision first (XFCE: MDM looked before its own icon had registered; GNOME: the
-        // AppIndicator extension's tray came 11.5 s after MDM's icon): waited for, hidden, then
+        // The decision first (XFCE: PlexAI looked before its own icon had registered; GNOME: the
+        // AppIndicator extension's tray came 11.5 s after PlexAI's icon): waited for, hidden, then
         // the tray.
         assert_eq!(at_login(s(0), None, false), AtLogin::Wait);
         assert_eq!(at_login(s(0), icon(0), false), AtLogin::Wait);
@@ -9118,7 +9343,7 @@ mod at_login_tests {
             at_login(s(60), TRAY_GRACE.checked_sub(s(1)), true),
             AtLogin::Tray
         );
-        // The grace counts from MDM's icon: a slow start of its own leaves the desktop its time.
+        // The grace counts from PlexAI's icon: a slow start of its own leaves the desktop its time.
         assert_eq!(at_login(TRAY_GRACE + s(5), icon(5), false), AtLogin::Wait);
         // No tray within the grace period (a desktop without one, #59; Windows' taskbar not
         // there to take the icon): shown, minimized.
@@ -9339,6 +9564,65 @@ mod mark_finished_tests {
             let zone = std::fs::read_to_string(stream).unwrap();
             assert!(zone.contains("ZoneId=3"), "{zone}");
             assert!(zone.contains("HostUrl=https://videos.test/v"), "{zone}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod drive_scan_tests {
+    use super::drive_scan_skipped;
+    use url::Url;
+
+    /// 25 characters, Drive's shortest ID.
+    const ID: &str = "1AbCdEfGhIjKlMnOpQrStUvWx";
+
+    /// F-02: the downloads whose Drive virus-scan page isn't shown are its files' links. A Doc
+    /// is exported (no such page), the browser's own confirmed address was downloaded after the
+    /// user saw the page, and every other address isn't Drive's.
+    #[test]
+    fn only_a_drive_file_link_hides_the_scan_page() {
+        let at = |s: String| Url::parse(&s).unwrap();
+        assert!(drive_scan_skipped(&at(format!(
+            "https://drive.google.com/file/d/{ID}/view?usp=sharing"
+        ))));
+        assert!(drive_scan_skipped(&at(format!(
+            "https://drive.usercontent.google.com/download?id={ID}&export=download"
+        ))));
+        assert!(!drive_scan_skipped(&at(format!(
+            "https://docs.google.com/document/d/{ID}/edit"
+        ))));
+        assert!(!drive_scan_skipped(&at(format!(
+            "https://drive.usercontent.google.com/download?id={ID}&export=download&confirm=t"
+        ))));
+        assert!(!drive_scan_skipped(&at(
+            "https://files.example.com/a.zip".to_owned()
+        )));
+    }
+}
+
+#[cfg(test)]
+mod scan_move_tests {
+    use super::{Item, Status, can_move};
+    use crate::scan::Status as Scan;
+
+    /// A finished file stays where Microsoft Defender scans it: Move/Rename waits while its scan
+    /// is asked about, waits or runs, and works again once there is an answer.
+    #[test]
+    fn a_file_waiting_for_its_scan_is_not_moved() {
+        let url = url::Url::parse("https://example.org/a.bin").unwrap();
+        let mut it = Item::new(1, url, "a.bin".into(), crate::model::Category::General);
+        it.status = Status::Complete;
+        for (scan, moves) in [
+            (None, true),
+            (Some(Scan::Asking), false),
+            (Some(Scan::Queued), false),
+            (Some(Scan::Scanning), false),
+            (Some(Scan::NoThreat), true),
+            (Some(Scan::Attention), true),
+            (Some(Scan::Failed), true),
+        ] {
+            it.scan = scan;
+            assert_eq!(can_move(&it), moves, "{scan:?}");
         }
     }
 }

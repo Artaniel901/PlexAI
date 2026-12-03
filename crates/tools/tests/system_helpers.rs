@@ -77,7 +77,7 @@ fn check(root: &std::path::Path) {
             rt.block_on(mdm_tools::install_latest(&dir, &net, None)),
             Err(mdm_tools::Error::Adapter(mdm_engine::NetError::Down { .. }))
         ),
-        "the explicit way to MDM's own copy goes to the network"
+        "the explicit way to PlexAI's own copy goes to the network"
     );
     assert!(!dir.join("yt-dlp").exists(), "nothing installed on the way");
 

@@ -1,4 +1,4 @@
-﻿; Mister Download Manager's installer in Basque: tools/installer/languages.py
+﻿; PlexAI's installer in Basque: tools/installer/languages.py
 ; (machine-translated; a native speaker may correct any line).
 
 [LangOptions]
@@ -291,8 +291,8 @@ ShutdownBlockReasonUninstallingApp=%1 desinstalatzen.
 
 [CustomMessages]
 TaskBrowser=Arakatzailearen integrazioa konfiguratu (&B) (Chrome, Edge, Brave, Firefox)
-TaskTorrents=Ireki .&torrent fitxategiak eta magnet estekak Mister Download Manager aplikazioarekin
-TaskStartup=Abiarazi Mister Download Manager &Windows abiaraztean
+TaskTorrents=Ireki .&torrent fitxategiak eta magnet estekak PlexAI aplikazioarekin
+TaskStartup=Abiarazi PlexAI &Windows abiaraztean
 TaskGroupOther=Bestelakoak:
-Launch=Abiarazi Mister Download Manager
+Launch=Abiarazi PlexAI
 KeepData=Zure deskarga-zerrenda eta ezarpenak ere ezabatu?%n%nDeskargatutako fitxategiak ez dira ukitzen, edonola ere.

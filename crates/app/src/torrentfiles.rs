@@ -12,6 +12,10 @@ pub struct TorrentFiles {
     rows: Vec<(usize, mdm_torrent::FileEntry, bool, u64)>,
     base: PathBuf,
     complete: bool,
+    /// Microsoft Defender's scan of the torrent's file or folder, as the list has it now
+    /// (crate::scan): its files open as the list's Open allows.
+    pub scan: Option<crate::scan::Status>,
+    warned: std::cell::Cell<bool>,
     pending: Option<(Vec<usize>, bool, u64)>,
     /// The torrent's name, and how many files and bytes it holds (the window's first line).
     heading: String,
@@ -80,6 +84,8 @@ impl TorrentFiles {
             rows,
             base: root,
             complete,
+            scan: item.scan,
+            warned: Default::default(),
             pending: None,
         })
     }
@@ -196,6 +202,7 @@ impl TorrentFiles {
                         && pos.y < body_bottom
                         && row >= 0
                         && let Some((_, file, _, _)) = self.rows.get(row as usize)
+                        && crate::scan::may_open(self.scan, &self.warned)
                     {
                         dialogs::open_file(&self.base.join(&file.path));
                     }
@@ -219,6 +226,7 @@ impl TorrentFiles {
                     && self.complete
                     && self.rows.len() == 1
                     && let Some((_, f, _, _)) = self.rows.first()
+                    && crate::scan::may_open(self.scan, &self.warned)
                 {
                     dialogs::open_file(&self.base.join(&f.path));
                 }

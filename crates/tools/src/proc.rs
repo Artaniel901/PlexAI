@@ -232,7 +232,7 @@ pub fn cookie_trouble(line: &str) -> bool {
 }
 
 /// Options -> Proxy / Socks for the helpers (#363): yt-dlp and gallery-dl go through the same proxy
-/// as MDM's downloads. The app shares it as it changes ([`set_proxy`]).
+/// as PlexAI's downloads. The app shares it as it changes ([`set_proxy`]).
 static PROXY: std::sync::RwLock<mdm_engine::Proxy> =
     std::sync::RwLock::new(mdm_engine::Proxy::None);
 
@@ -423,7 +423,7 @@ const FFMPEG_PROTOCOLS: &str = "file,crypto,data,http,https,tls,tcp,httpproxy";
 /// ones (no configuration file of the person's, never a question on the console), then `--` and
 /// the address. Its output is read as UTF-8, as yt-dlp's is (#79). With an adapter chosen it goes
 /// through the relay (#35, [`through_adapter`]). Only options `tool`'s version accepts
-/// (`gallery::Accepts`, #236: a distribution's may be older than MDM's own copy).
+/// (`gallery::Accepts`, #236: a distribution's may be older than PlexAI's own copy).
 pub fn gallery_dl(
     tool: &crate::Installed,
     ours: &[String],
@@ -699,10 +699,10 @@ fn js_runtime(dirs: &[PathBuf], home: Option<&Path>) -> Option<(&'static str, Pa
 /// The folders of `path` (a PATH value) a helper can walk, in their order (#508): yt-dlp looks
 /// through the PATH folders, and one Windows refused to open ("[WinError 448] The path cannot be
 /// traversed because it contains an untrusted mount point": a junction Redirection Guard
-/// doesn't trust) ended the look-up. A folder MDM can't open (gone, refused, not a folder) is
+/// doesn't trust) ended the look-up. A folder PlexAI can't open (gone, refused, not a folder) is
 /// left out; one reached through a junction or link is given as the folder it leads to, so the
 /// helper crosses no mount point on its way, even when Windows holds the helper to stricter
-/// rules than MDM. Every other folder stays as it was written.
+/// rules than PlexAI. Every other folder stays as it was written.
 fn usable_dirs(path: &std::ffi::OsStr) -> Vec<PathBuf> {
     std::env::split_paths(path)
         .filter_map(|dir| usable_dir(&dir))
@@ -753,7 +753,7 @@ fn child_path(path: &std::ffi::OsStr) -> Option<std::ffi::OsString> {
     std::env::join_paths(usable_dirs(path)).ok()
 }
 
-/// Give `cmd` the PATH of [`child_path`]: of the one it was given, else of MDM's own. Every
+/// Give `cmd` the PATH of [`child_path`]: of the one it was given, else of PlexAI's own. Every
 /// helper starts here ([`spawn`]), and ffmpeg, started by yt-dlp, inherits it.
 fn with_usable_path(cmd: &mut Command) {
     let is_path = |k: &std::ffi::OsStr| {
@@ -840,7 +840,7 @@ pub fn ytdlp_info(
 
 /// A job of its own for one helper and every process it starts (#61): on Windows `yt-dlp.exe`
 /// is a launcher whose child does the work, and ffmpeg runs under that child. Closing the job
-/// (`Spawned::kill`, or MDM ending in any way) ends them all; ending the launcher alone left the
+/// (`Spawned::kill`, or PlexAI ending in any way) ends them all; ending the launcher alone left the
 /// download running, holding its file and the bandwidth.
 #[cfg(windows)]
 fn new_job() -> Option<win32job::Job> {
@@ -1413,7 +1413,7 @@ mod tests {
     /// #508 as it happened: Windows refuses a junction to a process held to Redirection Guard
     /// ("[WinError 448] ... untrusted mount point"). A stand-in for yt-dlp (PowerShell turning
     /// the guard on for itself, then opening each PATH folder) fails on a PATH through a
-    /// junction made here, and passes once started as MDM starts helpers: given the junction's
+    /// junction made here, and passes once started as PlexAI starts helpers: given the junction's
     /// real folder, in the same place.
     #[cfg(windows)]
     #[test]

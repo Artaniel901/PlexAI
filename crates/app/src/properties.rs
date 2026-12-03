@@ -177,7 +177,7 @@ impl Properties {
             .map(crate::whereis::Seen::from)
             .or_else(|| item.server.clone());
         if item.torrent.is_some() || item.video.is_some() || item.gallery.is_some() {
-            // i18n: Properties, where a download's server is: a torrent, a video or a gallery has no single server of MDM's own
+            // i18n: Properties, where a download's server is: a torrent, a video or a gallery has no single server of PlexAI's own
             fit(
                 ui,
                 col,
@@ -435,7 +435,7 @@ impl Properties {
             "The download isn't complete yet",
         )
         .clicked();
-        if open && complete {
+        if open && complete && item.may_open() {
             crate::dialogs::open_file(&item.dest);
         }
         if item.torrent.is_some()

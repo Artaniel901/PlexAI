@@ -209,7 +209,7 @@ const QUEUE_GATES: [&str; 2] = ["file-info", "duplicate"];
 
 /// A window that must be on the screen and isn't (hidden, not minimized): shown again after a
 /// moment, however it got that way, directly: winit believes it is still visible and ignores
-/// `Visible(true)`. The other platforms have nothing to ask: MDM's windows have no owner there,
+/// `Visible(true)`. The other platforms have nothing to ask: PlexAI's windows have no owner there,
 /// and the window manager doesn't say whether it shows a window.
 #[cfg(windows)]
 fn keep_on_screen(ctx: &egui::Context, key: egui::Id, title: &str) {
@@ -849,7 +849,7 @@ pub struct FileInfo {
     /// … category on last selected" says.
     pub remember: bool,
     url_text: String,
-    /// The URL box holds no address MDM downloads: Start and Later wait.
+    /// The URL box holds no address PlexAI downloads: Start and Later wait.
     url_bad: bool,
     /// Save As has been given the focus (once, when the dialog opens).
     focused: bool,
@@ -986,7 +986,7 @@ impl FileInfo {
     }
 
     /// The account that takes the address appeared or changed (the services' host lists are
-    /// read when MDM starts, and Options may change them while the dialog is open): looked up
+    /// read when PlexAI starts, and Options may change them while the dialog is open): looked up
     /// again its way. A download the browser had started keeps the browser's answer, and goes
     /// directly unless the line is ticked.
     fn follow_route(&mut self, ctx: &egui::Context) {
@@ -1001,7 +1001,7 @@ impl FileInfo {
         }
     }
 
-    /// The URL box changed: a new address MDM downloads is the one to download (looked up
+    /// The URL box changed: a new address PlexAI downloads is the one to download (looked up
     /// again; its file name too, unless Save As was edited); anything else holds Start and
     /// Later back.
     fn url_edited(&mut self, ctx: &egui::Context) {
@@ -1589,9 +1589,14 @@ pub struct Complete {
     /// What went wrong besides, in the interface language (a video's subtitles, #68): one line
     /// under the size.
     pub notices: Vec<String>,
+    /// Microsoft Defender's scan of the file (crate::scan), as the list has it now: its line
+    /// comes before the notices, and Open waits for it.
+    pub scan: Option<crate::scan::Status>,
     /// Clicked (or activated) once: from then on a window like any other, no longer above every
     /// program's (it shows above them until then, as IDM's does: #77).
     pub seen: bool,
+    /// Open was refused once for a file Defender couldn't scan: the next opens it.
+    pub warned: std::cell::Cell<bool>,
 }
 
 impl Complete {
@@ -1633,14 +1638,22 @@ impl Complete {
                 winui::text(&p, o.x + 51.0, o.y + 34.0, &line, winui::TEXT());
                 // What didn't come with it (a video's subtitles the site refused), shortened to
                 // the window and whole on hover.
-                if !self.notices.is_empty() {
+                use crate::scan::Status as Scan;
+                let blocked = self.scan.is_some_and(|s| s.blocks_open());
+                let mut said: Vec<&str> = self.scan.iter().map(Scan::text).collect();
+                said.extend(self.notices.iter().map(String::as_str));
+                if !said.is_empty() {
+                    // A scan under way or clean reads as text; an alert, a scan that couldn't
+                    // run and what didn't come with the file, as errors (the words say which).
+                    let plain = self.notices.is_empty()
+                        && !matches!(self.scan, Some(Scan::Attention | Scan::Failed));
                     winui::fit(
                         ui,
                         &p,
                         o.x + 51.0,
                         o.y + 52.0,
-                        &self.notices.join(" "),
-                        winui::ERROR(),
+                        &said.join(" "),
+                        if plain { winui::TEXT() } else { winui::ERROR() },
                         o.x + 444.0,
                         ("complete-notice", self.id),
                     );
@@ -1698,8 +1711,14 @@ impl Complete {
                     unreachable!("four buttons")
                 };
                 // i18n: verb: opens the downloaded file
-                let open = btn(ui, open_at, "Open", ButtonKind::Default);
-                let with = btn(ui, with_at, "Open with...", ButtonKind::Normal);
+                // Greyed while Microsoft Defender scans the file, and after its alert.
+                let (open_kind, with_kind) = if blocked {
+                    (ButtonKind::Disabled, ButtonKind::Disabled)
+                } else {
+                    (ButtonKind::Default, ButtonKind::Normal)
+                };
+                let open = btn(ui, open_at, "Open", open_kind);
+                let with = btn(ui, with_at, "Open with...", with_kind);
                 let folder = btn(ui, folder_at, "Open folder", ButtonKind::Normal);
                 // i18n: verb: closes this window
                 let close = btn(ui, close_at, "Close", ButtonKind::Normal);
@@ -1729,7 +1748,9 @@ impl Complete {
                     if grip.hovered() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
                     }
+                    // Not out of the window either while its scan waits, nor after an alert.
                     if grip.drag_started()
+                        && !blocked
                         && self.path.exists()
                         && let Err(e) = crate::win32::drag_file_out(
                             crate::i18n::t("Download complete"),
@@ -1753,9 +1774,15 @@ impl Complete {
 
                 // Enter: Open, the default button (as in the other dialogs).
                 // A file that can't open says why (the box stays for Open folder).
-                if (open.clicked() || winui::enter_pressed(ui)) && open_file(&self.path) {
+                // One Defender didn't finish scanning stays shut (crate::scan::may_open).
+                let may = || crate::scan::may_open(self.scan, &self.warned);
+                if !blocked
+                    && (open.clicked() || winui::enter_pressed(ui))
+                    && may()
+                    && open_file(&self.path)
+                {
                     Outcome::Done(())
-                } else if with.clicked() {
+                } else if !blocked && with.clicked() && may() {
                     open_with(&self.path);
                     Outcome::Done(())
                 } else if folder.clicked() {
@@ -1859,7 +1886,7 @@ impl SpeedSettings {
                     ui,
                     o + vec2(11.0, 86.0),
                     &mut self.on_startup,
-                    "Always turn on Speed Limiter on Mister Download Manager startup",
+                    "Always turn on Speed Limiter on PlexAI startup",
                     true,
                 );
                 // Beyond IDM: a limit for all downloads together.
@@ -2127,7 +2154,7 @@ impl TurnOffCountdown {
         question(
             ctx,
             "turn-off",
-            "Mister Download Manager",
+            "PlexAI",
             [374.0, 100.0],
             false,
             winui::LIGHT_BG(),
@@ -2294,7 +2321,7 @@ impl ConfirmDelete {
                 let text = if n == 1 && self.unfinished {
                     crate::i18n::t(
                         "The selected download is not complete. Are you sure you want to delete
-it from Mister Download Manager list of downloads?",
+it from PlexAI list of downloads?",
                     )
                     .to_owned()
                 } else if n == 1 {
@@ -2302,7 +2329,7 @@ it from Mister Download Manager list of downloads?",
                     let name = self.name.clone();
                     crate::i18n::fmt(
                         crate::i18n::t(
-                            "Are you sure you want to delete \"{name}\" from Mister Download Manager list of downloads?",
+                            "Are you sure you want to delete \"{name}\" from PlexAI list of downloads?",
                         ),
                         // A file name keeps its own direction (an Arabic one reads right to left).
                         &[("name", &crate::i18n::isolate(&name))],
@@ -2314,8 +2341,8 @@ it from Mister Download Manager list of downloads?",
                         // i18n: never shown for a single download
                         &crate::i18n::tn(
                             n,
-                            "Are you sure you want to delete {n} download from Mister Download Manager list of downloads?",
-                            "Are you sure you want to delete these {n} downloads from Mister Download Manager list of downloads?",
+                            "Are you sure you want to delete {n} download from PlexAI list of downloads?",
+                            "Are you sure you want to delete these {n} downloads from PlexAI list of downloads?",
                         ),
                         &[("n", &crate::i18n::integer(n))],
                     )
@@ -3332,7 +3359,7 @@ mod tests {
                         ui.painter().text(
                             origin + vec2(10.0, 10.0),
                             egui::Align2::LEFT_TOP,
-                            "Mister Download Manager",
+                            "PlexAI",
                             egui::FontId::proportional(12.0),
                             egui::Color32::BLACK,
                         );

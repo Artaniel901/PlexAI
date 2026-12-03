@@ -1,4 +1,5 @@
-# GitHub's Sponsor button on the repository: the creator's GitHub Sponsors page (the app's
-# Help -> Support MDM, the website and the extension's popup point there too).
+# GitHub's Sponsor button on PlexAI's repository: PlexAI's creator (Artaniel901), and the creator
+# of Mister Download Manager (anefzaoui), whose work PlexAI is built on. The app's Help ->
+# Support PlexAI and the extension's popup open Artaniel901's page; About links both.
 # https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/displaying-a-sponsor-button-in-your-repository
-github: anefzaoui
+github: [Artaniel901, anefzaoui]

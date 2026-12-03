@@ -1,0 +1,117 @@
+# PlexAI: the default look of PlexAI, the PlexAI build of Mister Download Manager.
+# Charcoal and slate surfaces, a cyan accent for focus and links, emerald for "done" and for a
+# pressed control, after PlexAI's own design reference (charcoal #141B21, cyan #85EBFF,
+# emerald #1A7E59, selected row #20424D). The layout stays Mister Download Manager's: only colours and corners.
+
+name = "PlexAI"
+
+[sizes]
+radius = 6
+"radius.part" = 4
+"radius.check" = 3
+"radius.flyout" = 8
+"radius.menu-item" = 4
+"radius.popup" = 8
+"radius.egui" = 6
+
+[seeds.light]
+background = "#eef3f6"
+surface = "#ffffff"
+header = "#e3ecf1"
+text = "#0f1a21"
+accent = "#1d6672"
+selection = "#cdeef4"
+error = "#b3261e"
+warning = "#8a5a00"
+success = "#13704f"
+
+[seeds.dark]
+background = "#141b21"
+surface = "#1c262e"
+header = "#24313b"
+text = "#eaf4f9"
+accent = "#85ebff"
+selection = "#20424d"
+error = "#ffb4c1"
+warning = "#f2c46d"
+success = "#adf5d2"
+
+[light]
+"text.muted" = "#43586a"
+link = "#1d6672"
+button = "#f4f8fa"
+"button.border" = "#9fb3bf"
+"button.bottom" = "#8aa0ad"
+"button.hot" = "#e2f4f7"
+"button.pressed" = "#cfeee3"
+"button.default.border" = "#1d6672"
+"button.default.bottom" = "#174f59"
+"button.accent" = "#1d6672"
+"button.accent.hot" = "#237a87"
+"button.accent.pressed" = "#1a7e59"
+"button.accent.text" = "#ffffff"
+"button.accent.text.pressed" = "#ffffff"
+"check.on" = "#1d6672"
+"check.on.pressed" = "#1a7e59"
+"progress.track" = "#dbe6ec"
+"progress.bar" = "#1d8a8f"
+"meter.track" = "#dbe6ec"
+"meter.edge" = "#a9bcc7"
+"meter.fill" = "#1d8a8f"
+"header.sorted" = "#d6e5ec"
+"chip.web" = "#1d6672"
+"chip.torrent" = "#13704f"
+"chip.text" = "#ffffff"
+"scroll.thumb" = "#a9bcc7"
+"scroll.thumb.hot" = "#7f97a5"
+"scroll.thumb.pressed" = "#1d6672"
+"menu.hot" = "#e2f4f7"
+"toolbar.hot" = "#e2f4f7"
+"toolbar.pressed" = "#cfeee3"
+
+[dark]
+"text.muted" = "#b8ccd8"
+link = "#85ebff"
+field = "#18222a"
+"field.border" = "#4d6472"
+"field.bottom" = "#85ebff"
+button = "#2a3843"
+"button.border" = "#4d6472"
+"button.bottom" = "#3e525f"
+"button.hot" = "#334654"
+"button.pressed" = "#1a7e59"
+"button.text.pressed" = "#ffffff"
+"button.default.border" = "#85ebff"
+"button.default.bottom" = "#5fc9dd"
+"button.accent" = "#236370"
+"button.accent.hot" = "#2e7581"
+"button.accent.pressed" = "#1a7e59"
+"button.accent.text" = "#ffffff"
+"button.accent.text.pressed" = "#ffffff"
+"check.on" = "#56c8db"
+"check.on.pressed" = "#1a7e59"
+"check.mark" = "#0d1418"
+"selection.text" = "#eaf4f9"
+"selection.inactive" = "#1f3640"
+"progress.track" = "#14212a"
+"progress.bar" = "#2a9aa3"
+"meter.track" = "#14212a"
+"meter.edge" = "#33505c"
+"meter.fill" = "#2a9aa3"
+list = "#161f26"
+"list.grid" = "#222e37"
+"header.sorted" = "#2b3944"
+"chip.web" = "#236370"
+"chip.torrent" = "#205b49"
+"chip.text" = "#eaf4f9"
+"scroll.track" = "#161f26"
+"scroll.corner" = "#161f26"
+"scroll.thumb" = "#3a4d59"
+"scroll.thumb.hot" = "#4d6472"
+"scroll.thumb.pressed" = "#2e7581"
+menubar = "#141b21"
+menu = "#1c262e"
+"menu.hot" = "#214c57"
+"menu.border" = "#33454f"
+"toolbar.hot" = "#24343e"
+"toolbar.pressed" = "#1f4a45"

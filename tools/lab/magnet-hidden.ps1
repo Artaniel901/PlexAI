@@ -1,24 +1,24 @@
-# Issue #145: a magnet link or a download handed over from the browser while MDM's main window was
+# Issue #145: a magnet link or a download handed over from the browser while PlexAI's main window was
 # hidden (closed to the notification area) crashed 0.2.4 ("egui backend is implemented incorrectly
 # - the user callback was never called"). This script plays it on a test copy, off the screens:
 #
-#   powershell -File tools/lab/magnet-hidden.ps1 -Exe <dir>\misterdownloadmanager.exe [-State hidden] [-Send magnet]
+#   powershell -File tools/lab/magnet-hidden.ps1 -Exe <dir>\plexai.exe [-State hidden] [-Send magnet]
 #
 # -Send: what the browser hands over.
 #   magnet    the browser gives a magnet link to Windows, which starts the program with it (the file
 #             association); that second launch passes it to the running copy, which opens Add torrent.
-#   download  the extension gives a download to the native host (misterdownloadmanager-nmhost.exe,
+#   download  the extension gives a download to the native host (plexai-nmhost.exe,
 #             beside -Exe), started as Firefox starts it (the manifest's path, then the add-on's
 #             ID) with one native message; the host passes it on and the copy opens Download File
 #             Info. The address is on 127.0.0.1 port 9, where nothing answers.
 # -State: visible (the window as it opens), hidden (ShowWindow hides it, as the notification area
-#   does), tray (MDM hides it there itself: `/show tray`, after 0.2.4), minimized,
+#   does), tray (PlexAI hides it there itself: `/show tray`, after 0.2.4), minimized,
 #   dialog (Options open, the main window minimized), twice (two in a row, hidden), restoring (a
 #   plain second launch, which shows the window again, right before), all (each in turn).
 # -Renderer: glow or direct3d (MDM_RENDERER; after 0.2.4).
 #
 # Each run has its own data folder (MDM_DATA_DIR, deleted after unless -Keep), so nothing touches
-# an installed MDM, its registrations or the browsers. Nothing goes to the internet: the magnet
+# an installed PlexAI, its registrations or the browsers. Nothing goes to the internet: the magnet
 # names no tracker, the update check is off, and the torrent engine's DHT, local discovery, UPnP
 # and incoming connections are off. A release that can't turn them off (0.2.4 and older) needs
 # -NoTorrentEngine: a file named `torrents` in its data folder, so its torrent engine can't start.
@@ -34,7 +34,7 @@ param(
   [ValidateSet("magnet", "download")]
   [string]$Send = "magnet",
   [string]$Renderer = "",
-  [string]$Magnet = "magnet:?xt=urn:btih:5b4f0c3a9e1d27f86c0b3a4e9d1f2a7c6e8b0d14&dn=MDM%20test%20145",
+  [string]$Magnet = "magnet:?xt=urn:btih:5b4f0c3a9e1d27f86c0b3a4e9d1f2a7c6e8b0d14&dn=PlexAI%20test%20145",
   [string]$Url = "http://127.0.0.1:9/mdm-test-145.zip",
   [int]$WaitSec = 6,
   [switch]$NoTorrentEngine,
@@ -44,7 +44,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $Exe = (Resolve-Path $Exe).Path
-$Host_ = Join-Path (Split-Path $Exe) "misterdownloadmanager-nmhost.exe"
+$Host_ = Join-Path (Split-Path $Exe) "plexai-nmhost.exe"
 if ($Send -eq "download" -and -not (Test-Path $Host_)) { throw "no native host beside -Exe: $Host_" }
 Add-Type @"
 using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
@@ -67,7 +67,7 @@ public static class MagWin {
 }
 "@
 $SW_HIDE = 0; $SW_SHOWMINNOACTIVE = 7; $WM_CLOSE = 0x10
-# Windows of the test copy that aren't MDM's own (OpenGL's and the input method's helpers).
+# Windows of the test copy that aren't PlexAI's own (OpenGL's and the input method's helpers).
 $Helpers = "__wglDummyWindowFodder", "NVOGLDC invisible", "Default IME", "MSCTFIME UI"
 
 function Windows-Of([int]$ProcId) {
@@ -150,7 +150,7 @@ function Run-State([string]$St) {
   $reply = ""
   try {
     # The main window: the copy's first (its title has the version, Options' starts the same).
-    $main = Wait-Window $app.Id "Mister Download Manager*"
+    $main = Wait-Window $app.Id "PlexAI*"
     Start-Sleep -Milliseconds 800
     switch ($St) {
       "visible" { }

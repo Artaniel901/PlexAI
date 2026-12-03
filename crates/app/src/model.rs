@@ -415,6 +415,16 @@ pub struct Item {
     /// #68), in the interface language; memory only.
     #[serde(skip)]
     pub notices: Vec<String>,
+    /// Microsoft Defender's scan of the finished file (crate::scan): none when scans are off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan: Option<crate::scan::Status>,
+    /// The scan whose answer counts (a newer one replaces it); memory only.
+    #[serde(skip)]
+    pub scan_ticket: u64,
+    /// Open was refused once for a file Defender couldn't scan: the next Open opens it (the
+    /// user was told and asked again); memory only.
+    #[serde(skip)]
+    pub open_unscanned: std::cell::Cell<bool>,
 }
 
 /// A Link grabber package, as each of its downloads keeps it (#37).
@@ -640,6 +650,17 @@ fn size_after(
     }
 }
 
+/// What the user is told of a finished file whose mark as downloaded from the internet could
+/// not be written (`mark::take_failure`): none when it was.
+fn unmarked_notice(file: &std::path::Path) -> Option<String> {
+    let why = crate::mark::take_failure(file)?;
+    Some(crate::i18n::fmt(
+        // i18n: about a finished download: {reason} = the system's own (English) words; the file could not be marked as downloaded from the internet, so Windows (SmartScreen, Office's Protected View) will not warn when it is opened
+        crate::i18n::t("This file could not be marked as downloaded from the internet ({reason}), so the system won't warn when it is opened."),
+        &[("reason", &why)],
+    ))
+}
+
 impl Item {
     /// Add an app-side event (added, started, stopped …) to the log.
     pub fn note(&mut self, text: impl Into<String>) {
@@ -704,7 +725,16 @@ impl Item {
             login: None,
             context: Default::default(),
             notices: Vec::new(),
+            scan: None,
+            scan_ticket: 0,
+            open_unscanned: Default::default(),
         }
+    }
+
+    /// Whether PlexAI opens the finished file now: not while Microsoft Defender scans it, nor
+    /// after its alert (crate::scan). Refused, it says why.
+    pub fn may_open(&self) -> bool {
+        crate::scan::may_open(self.scan, &self.open_unscanned)
     }
     /// This row's resume state is at its place. `downloaded` can't say: after a crash the list
     /// holds what it held at its last save, often nothing.
@@ -829,6 +859,11 @@ impl Item {
                 {
                     crate::app::mark_finished(job.saved(), url.to_string(), None);
                 }
+                // A mark of the web the file system wouldn't take (a FAT drive, a share): the file
+                // opens without the system's warning, which the user is told (MOTW-01).
+                if status == Status::Complete {
+                    notices.extend(unmarked_notice(&self.dest));
+                }
                 for n in &notices {
                     self.note(n.clone());
                 }
@@ -883,7 +918,7 @@ impl Item {
         };
         let (service, progress) = r.at_service()?;
         Some(crate::i18n::fmt(
-            // i18n: a torrent's status while the user's debrid service downloads it, before MDM gets its files; {service} the service ("Real-Debrid"), {percent} how far it is ("45%")
+            // i18n: a torrent's status while the user's debrid service downloads it, before PlexAI gets its files; {service} the service ("Real-Debrid"), {percent} how far it is ("45%")
             crate::i18n::t("{percent} at {service}"),
             &[
                 ("service", service),
@@ -935,8 +970,22 @@ impl Item {
             return crate::i18n::t("Verifying...").into();
         }
         match self.status {
-            // i18n: a download's status (state it is in, not a command): finished
-            Status::Complete => crate::i18n::t("Complete").into(),
+            Status::Complete => match self.scan {
+                Some(crate::scan::Status::Queued | crate::scan::Status::Scanning) => {
+                    // i18n: a download's status: finished, and the antivirus is checking the file
+                    crate::i18n::t("Scanning...").into()
+                }
+                Some(crate::scan::Status::Attention) => {
+                    // i18n: a download's status: finished, but Microsoft Defender (the antivirus) raised an alert about the file; short, the list's Status column is narrow
+                    crate::i18n::t("Defender alert").into()
+                }
+                Some(crate::scan::Status::Failed) => {
+                    // i18n: a download's status: finished, but Microsoft Defender (the antivirus) could not check the file; short, the list's Status column is narrow
+                    crate::i18n::t("Not scanned").into()
+                }
+                // i18n: a download's status (state it is in, not a command): finished
+                _ => crate::i18n::t("Complete").into(),
+            },
             // i18n: a download's status (state it is in, not a command): it failed
             Status::Error => crate::i18n::t("Error").into(),
             // Where IDM leaves the cell blank (nothing yet, or no size to take a share of), it
@@ -1184,6 +1233,81 @@ mod tests {
         let mut file = video_item(Some(100), 100, Status::Downloading);
         file.video = None;
         assert_eq!(file.fraction(), Some(1.0));
+    }
+
+    /// A finished file waits for its Defender scan, and one Defender flagged stays shut: Open
+    /// doesn't start it. No scan (the option off) leaves it as before.
+    #[test]
+    fn a_file_being_scanned_or_flagged_is_not_opened() {
+        use crate::scan::Status as Scan;
+        let mut it = video_item(Some(10), 10, Status::Complete);
+        for (scan, opens) in [
+            (None, true),
+            (Some(Scan::NoThreat), true),
+            (Some(Scan::Queued), false),
+            (Some(Scan::Scanning), false),
+            (Some(Scan::Attention), false),
+        ] {
+            it.scan = scan;
+            assert_eq!(it.may_open(), opens, "{scan:?}");
+        }
+    }
+
+    /// MOTW-01: a mark the file system refused is told with the finished file, once.
+    #[test]
+    fn a_file_left_without_its_mark_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("no-such-folder").join("a.zip");
+        assert_eq!(unmarked_notice(&file), None, "nothing failed yet");
+        let part = dir.path().join("no-such-folder").join("a.zip.mdm.part");
+        assert!(crate::mark::path(&part, "https://files.example.com/a.zip", None).is_err());
+        let said = unmarked_notice(&file).expect("the failed mark is told");
+        assert!(said.contains("could not be marked"), "{said}");
+        assert_eq!(unmarked_notice(&file), None, "told once");
+    }
+
+    /// A file whose Defender scan did not finish is never opened by Open, however often it is
+    /// asked (SCAN-02): the user is told it was never checked.
+    #[test]
+    fn an_unscanned_file_is_not_opened_by_asking_again() {
+        let mut it = video_item(Some(10), 10, Status::Complete);
+        it.scan = Some(crate::scan::Status::Failed);
+        crate::dialogs::told();
+        assert!(!it.may_open(), "the first Open is refused");
+        // Other tests tell things meanwhile too (in parallel): this is among them.
+        assert!(crate::dialogs::told().iter().any(|(_, t)| t.contains("never checked")));
+        assert!(!it.may_open(), "so is the second");
+        assert!(!it.may_open());
+    }
+
+    /// The list's Status column says so, instead of a plain "Complete".
+    #[test]
+    fn the_status_column_shows_a_scan_under_way_and_an_alert() {
+        use crate::scan::Status as Scan;
+        let mut it = video_item(Some(10), 10, Status::Complete);
+        assert_eq!(it.status_text(), "Complete");
+        it.scan = Some(Scan::Scanning);
+        assert_eq!(it.status_text(), "Scanning...");
+        it.scan = Some(Scan::Attention);
+        assert_eq!(it.status_text(), "Defender alert");
+        it.scan = Some(Scan::Failed);
+        assert_eq!(it.status_text(), "Not scanned");
+        it.scan = Some(Scan::NoThreat);
+        assert_eq!(it.status_text(), "Complete");
+    }
+
+    /// A list saved before scans, and a scan's result, both read back.
+    #[test]
+    fn a_scan_result_is_kept_with_the_download() {
+        let mut it = video_item(Some(10), 10, Status::Complete);
+        let old = serde_json::to_value(&it).unwrap();
+        assert!(old.get("scan").is_none(), "no scan, nothing written");
+        it.scan = Some(crate::scan::Status::Attention);
+        let json = serde_json::to_string(&it).unwrap();
+        let back: Item = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.scan, Some(crate::scan::Status::Attention));
+        let back: Item = serde_json::from_value(old).unwrap();
+        assert_eq!(back.scan, None);
     }
 
     #[test]

@@ -12,14 +12,19 @@ use crate::dialogs::{Outcome, window};
 use crate::winui::{self, ButtonKind, r};
 
 /// The repository: problem reports, releases, source, licences.
-pub const REPO: &str = "https://github.com/anefzaoui/misterdownloadmanager";
-/// The creator's GitHub Sponsors page: Help → Support MDM, About's last line. The website, the
+/// PlexAI's repository, a fork of PlexAI's (anefzaoui/misterdownloadmanager).
+pub const REPO: &str = "https://github.com/Artaniel901/PlexAI";
+/// The creator's GitHub Sponsors page: Help → Support PlexAI, About's last line. The website, the
 /// extension's popup and the repository's Sponsor button (.github/FUNDING.yml) point there too.
-pub const SPONSORS: &str = "https://github.com/sponsors/anefzaoui";
-const LATEST: &str = "https://api.github.com/repos/anefzaoui/misterdownloadmanager/releases/latest";
+/// PlexAI's creator, Artaniel901 (Help → Support PlexAI, the extension's popup).
+pub const SPONSORS: &str = "https://github.com/sponsors/Artaniel901";
+/// Mister Download Manager's creator, whose work PlexAI is built on (About).
+pub const MDM_SPONSORS: &str = "https://github.com/sponsors/anefzaoui";
+/// PlexAI's latest release (signed with PlexAI's own key: crates/tools/src/lib.rs).
+const LATEST: &str = "https://api.github.com/repos/Artaniel901/PlexAI/releases/latest";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const COMMIT: &str = env!("MDM_COMMIT");
-/// While MDM runs, the automatic check comes again this often (it also checks at every start).
+/// While PlexAI runs, the automatic check comes again this often (it also checks at every start).
 pub const CHECK_EVERY: i64 = 24 * 3600;
 /// The check at start waits this long (the window, the list and the downloads first).
 pub const CHECK_AFTER_START: std::time::Duration = std::time::Duration::from_secs(5);
@@ -76,7 +81,7 @@ pub fn open_page(doc: &str) {
     }
 }
 
-/// Help → Support MDM and About's link: the Sponsors page in the browser. Asked for only: MDM
+/// Help → Support PlexAI and About's link: the Sponsors page in the browser. Asked for only: PlexAI
 /// never brings it up by itself, and never in an off-screen test run (MDM_OFFSCREEN), whose
 /// clicks come from scripts, not from a person at the browser.
 pub fn support() {
@@ -85,8 +90,15 @@ pub fn support() {
     }
 }
 
+/// Mister Download Manager's creator's Sponsors page (About).
+pub fn support_mdm() {
+    if !crate::offscreen() {
+        crate::launch::open(MDM_SPONSORS);
+    }
+}
+
 /// A new GitHub issue on the Bug report form (.github/ISSUE_TEMPLATE/bug.yml), filled with
-/// what MDM knows: its version, the system and its version, how it was installed, the
+/// what PlexAI knows: its version, the system and its version, how it was installed, the
 /// language. The parameters are the form's field ids (all text fields: GitHub's page drops a
 /// dropdown's value from the address).
 pub fn report_problem() {
@@ -105,7 +117,7 @@ pub fn report_problem() {
         });
 }
 
-/// The Bug report form's fields MDM fills in: (field id, value).
+/// The Bug report form's fields PlexAI fills in: (field id, value).
 fn report_fields() -> Vec<(&'static str, String)> {
     #[cfg(windows)]
     let os_version = crate::win32::windows_version();
@@ -179,12 +191,14 @@ pub fn check(rt: &tokio::runtime::Handle, ctx: &egui::Context) -> Slot {
 async fn latest() -> Result<Found, String> {
     // MDM_UPDATE_FEED: another address for the latest release (tests of Update now, as
     // MDM_DATA_DIR is for a separate list).
+    // PlexAI's own releases (Artaniel901/PlexAI), never Mister Download Manager's: a file is
+    // installed only from a checksum list signed with PlexAI's key.
     let feed = std::env::var("MDM_UPDATE_FEED").unwrap_or_else(|_| LATEST.to_owned());
     let net = crate::settings::own_net();
     // The chosen DNS and network adapter, as downloads have them (#36, #35).
     let client = mdm_engine::net::client_builder(&net.dns, &net.route, &feed)
         .map_err(|e| e.to_string())?
-        .user_agent(concat!("MisterDownloadManager/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("PlexAI/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(20))
         .build()
         .map_err(|e| e.to_string())?;
@@ -266,7 +280,7 @@ pub struct Updates {
     result: Option<Result<Found, String>>,
     /// Update now: the release file on its way (crate::update).
     job: Option<crate::update::Job>,
-    /// What Update now came to, when it didn't close MDM.
+    /// What Update now came to, when it didn't close PlexAI.
     status: Option<UpdateStatus>,
     /// Update now pressed by a test (`/show update-now`, feature `test-update`).
     press: bool,
@@ -308,7 +322,7 @@ impl Updates {
     }
 
     /// `weekly`: the automatic check (its switch is here, under the answer). `Done(true)`:
-    /// the update is going in place, MDM closes for it (and starts again).
+    /// the update is going in place, PlexAI closes for it (and starts again).
     pub fn show(
         &mut self,
         ctx: &egui::Context,
@@ -320,7 +334,7 @@ impl Updates {
             self.slot = None;
         }
         let install = mdm_tools::update::Install::detect();
-        // The release file arrived (checked) and is in place (on the job's thread): MDM closes
+        // The release file arrived (checked) and is in place (on the job's thread): PlexAI closes
         // once the new copy (or the installer) has started.
         if let Some(res) = self.job.as_ref().and_then(crate::update::Job::result) {
             self.job = None;
@@ -371,7 +385,7 @@ impl Updates {
                     Some(Ok(Found::Latest)) => {
                         let line = crate::i18n::fmt(
                             crate::i18n::t(
-                                "You have the latest version of Mister Download Manager ({version}).",
+                                "You have the latest version of PlexAI ({version}).",
                             ),
                             &[("version", VERSION)],
                         );
@@ -391,7 +405,7 @@ impl Updates {
                     Some(Ok(Found::Newer(rel))) => {
                         let line = crate::i18n::fmt(
                             crate::i18n::t(
-                                "Mister Download Manager {version} is available (released {date}).",
+                                "PlexAI {version} is available (released {date}).",
                             ),
                             &[("version", &rel.version), ("date", &rel.date)],
                         );
@@ -408,7 +422,7 @@ impl Updates {
                         // A package of another package manager (pacman, …): that one updates it.
                         let have = if install == mdm_tools::update::Install::System {
                             crate::i18n::fmt(
-                                // i18n: Check for updates, under the new version's line, when MDM was installed by the Linux system's package manager (pacman, ...), which MDM can't update itself
+                                // i18n: Check for updates, under the new version's line, when PlexAI was installed by the Linux system's package manager (pacman, ...), which PlexAI can't update itself
                                 crate::i18n::t(
                                     "You have version {version}, from your system's package manager: update it there.",
                                 ),
@@ -562,7 +576,7 @@ impl Updates {
                         ui,
                         o + vec2(11.0, bottom + 4.0),
                         weekly,
-                        // i18n: check box in the update window: look for a new version every time MDM starts
+                        // i18n: check box in the update window: look for a new version every time PlexAI starts
                         "Check for updates at every start",
                         true,
                         Some(o.x + status_right),
@@ -713,7 +727,7 @@ impl About {
         window(
             ctx,
             "about",
-            "About Mister Download Manager",
+            "About PlexAI",
             [420.0, 236.0 + extra],
             false,
             winui::BG(),
@@ -729,7 +743,7 @@ impl About {
                     &p,
                     o.x + 80.0,
                     o.y + 28.0,
-                    crate::i18n::t("Mister Download Manager"),
+                    crate::i18n::t("PlexAI"),
                     ink,
                 );
                 let version = crate::i18n::fmt(
@@ -744,7 +758,7 @@ impl About {
                     o.x + 80.0,
                     o.y + 72.0,
                     crate::i18n::t(
-                        "The download manager you already know, rebuilt to be faster. Free and open source under the GNU GPL, version 3 or later. Videos are found by yt-dlp; torrents run on librqbit.",
+                        "Created by Artaniel. Built on Mister Download Manager by Ahmed Nefzaoui: the download manager you already know, rebuilt to be faster. Free and open source under the GNU GPL, version 3 or later. Videos are found by yt-dlp; torrents run on librqbit.",
                     ),
                     ink,
                     o.x + 404.0,
@@ -783,17 +797,29 @@ impl About {
                 ) {
                     crate::launch::open(format!("{REPO}/blob/main/ATTRIBUTION.md"));
                 }
-                // Its own row under them: the creator's Sponsors page (Help → Support MDM).
+                // Rows of their own under them: PlexAI's creator's Sponsors page (Help → Support
+                // PlexAI), then Mister Download Manager's creator's, whose work PlexAI is built on.
                 y += 22.0;
                 if winui::link(
                     ui,
                     &p,
                     o.x + 80.0,
                     y,
-                    "Support MDM on GitHub Sponsors",
+                    "Support PlexAI on GitHub Sponsors",
                     "support",
                 ) {
                     support();
+                }
+                y += 18.0;
+                if winui::link(
+                    ui,
+                    &p,
+                    o.x + 80.0,
+                    y,
+                    "Support Mister Download Manager's creator on GitHub Sponsors",
+                    "support-mdm",
+                ) {
+                    support_mdm();
                 }
                 // The last row ends above OK (at 204 when it fits as planned).
                 crate::dialogs::grow_px(ui.ctx(), "about", y + 12.0 - (o.y + 194.0));
@@ -948,7 +974,7 @@ impl TellFriend {
     fn message() -> String {
         crate::i18n::fmt(
             crate::i18n::t(
-                "I download with Mister Download Manager: fast, free, and it looks like the download manager you already know. {link}",
+                "I download with PlexAI: fast, free, and it looks like the download manager you already know. {link}",
             ),
             &[("link", SITE)],
         )
@@ -1067,7 +1093,7 @@ impl TellFriend {
                             .collect::<String>()
                             .replace('+', "%20")
                     };
-                    let subject = crate::i18n::t("Mister Download Manager");
+                    let subject = crate::i18n::t("PlexAI");
                     let opened = open::that_detached(format!(
                         "mailto:?subject={}&body={}",
                         enc(subject),
@@ -1274,7 +1300,7 @@ mod tests {
         }
         let calls = regex::Regex::new(r#"(?:open_page|HelpPage)\(\s*"([^"]+)""#).unwrap();
         let site =
-            regex::Regex::new(r"https://misterdownloadmanager\.com/help/([\w.-]*)(#[\w-]+)?")
+            regex::Regex::new(r"https://plexai\.com/help/([\w.-]*)(#[\w-]+)?")
                 .unwrap();
         let mut files = vec![];
         let mut dirs = vec![root().join("crates"), root().join("extension")];

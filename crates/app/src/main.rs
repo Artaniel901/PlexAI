@@ -28,6 +28,7 @@ mod icons;
 mod langpick;
 mod launch;
 mod list;
+mod mark;
 mod model;
 mod native;
 mod netwatch;
@@ -45,6 +46,7 @@ mod renderer;
 mod rss;
 mod rssdlg;
 mod scale;
+mod scan;
 mod scheduler;
 mod schemes;
 mod scrollbar;
@@ -73,7 +75,7 @@ mod winui;
 mod xdgicons;
 
 /// The main window's title (dialogs find their owner by it).
-pub const MAIN_TITLE: &str = concat!("Mister Download Manager ", env!("CARGO_PKG_VERSION"));
+pub const MAIN_TITLE: &str = concat!("PlexAI ", env!("CARGO_PKG_VERSION"));
 
 /// The app icon (art/, made with ChatGPT; sizes by tools/icon/build_icon.py), for windows that
 /// show one as IDM's do: the 256 px size, which the system scales down for the title bar, the
@@ -90,7 +92,7 @@ pub fn app_icon() -> std::sync::Arc<egui::IconData> {
     app_picture()
 }
 
-/// The app icon's picture, the 256 px size, on every system: what MDM draws or hands over as a
+/// The app icon's picture, the 256 px size, on every system: what PlexAI draws or hands over as a
 /// picture (the tray's icon, macOS's menu bar item; the crash report window's heading). Not
 /// [`app_icon`], empty on macOS: an empty picture can't be made into the menu bar item, so macOS
 /// had none and closing the window quit (#529).
@@ -183,7 +185,7 @@ pub enum Start {
     /// In front, as a start by the user does.
     Shown,
     /// Started with the session (the startup entry's [`mdm_ipc::STARTUP`]): hidden, downloads,
-    /// queues and the Scheduler running. It stays in the notification area once MDM's icon is
+    /// queues and the Scheduler running. It stays in the notification area once PlexAI's icon is
     /// there, or shows minimized if none comes (app.rs `at_login`, decided there alone).
     Session,
     /// Started with the session where a window can't be hidden (Wayland): minimized.
@@ -209,7 +211,7 @@ fn can_hide() -> bool {
 }
 
 /// Whether the main window can wait hidden in the notification area (Options' tooltip): a tray
-/// shows MDM's icon (Linux: a tray host is there, #59) and the window can be hidden.
+/// shows PlexAI's icon (Linux: a tray host is there, #59) and the window can be hidden.
 pub fn can_start_in_tray() -> bool {
     can_hide() && tray::available()
 }
@@ -219,7 +221,7 @@ fn main() -> std::process::ExitCode {
     // PAC's myIpAddress from the routing table, not a UDP socket (a firewall prompt, #35).
     #[cfg(windows)]
     mdm_engine::net::set_source_lookup(win32::source_address);
-    // misterdownloadmanager-cli's commands (crates/cli): its launcher starts this program for
+    // plexai-cli's commands (crates/cli): its launcher starts this program for
     // them. Nothing of the app's runs: no window, instance, crash monitor or crash log.
     if let Some(cli) = mdm_cli::launched(std::env::args_os().collect()) {
         // A windowed program has no console: the launcher's, unless the output goes to a file
@@ -229,7 +231,7 @@ fn main() -> std::process::ExitCode {
         // Downloads go through the debrid accounts of Options → Accounts (#44).
         return mdm_cli::main_with(cli.args, Some(&debrid::CliAccounts));
     }
-    // The Windows uninstaller, when the user chose to remove the data too: MDM's sign-ins leave
+    // The Windows uninstaller, when the user chose to remove the data too: PlexAI's sign-ins leave
     // the system's keychain with it (#44).
     if std::env::args().nth(1).as_deref() == Some("--forget-sign-ins") {
         return secrets::forget_all();
@@ -255,18 +257,18 @@ fn main() -> std::process::ExitCode {
     code
 }
 
-/// How long MDM's end waits for its log's last lines (a disk that holds them longer loses them).
+/// How long PlexAI's end waits for its log's last lines (a disk that holds them longer loses them).
 const LOG_AT_THE_END: std::time::Duration = std::time::Duration::from_secs(2);
 
 fn app() -> eframe::Result {
-    // MDM's crash monitor (crash.rs started it): the report window when the app crashes or
-    // freezes; it never becomes MDM's instance.
+    // PlexAI's crash monitor (crash.rs started it): the report window when the app crashes or
+    // freezes; it never becomes PlexAI's instance.
     let all: Vec<String> = std::env::args().collect();
     if let Some(m) = mdm_crash::MonitorArgs::parse(&all) {
         return crashui::monitor_main(m);
     }
 
-    // A windowed app has no console: record panics in %APPDATA%\misterdownloadmanager\crash.log.
+    // A windowed app has no console: record panics in %APPDATA%\plexai\crash.log.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         if let Some(dir) = mdm_ipc::data_dir() {
@@ -304,7 +306,7 @@ fn app() -> eframe::Result {
     win32::mark_running();
     // Started with the session (#226): in the notification area, not in front.
     let start = start_mode(cmd.as_ref().is_some_and(|c| c.startup), can_hide());
-    // This launch is MDM: its fonts are looked up while the rest starts (only the instance pays
+    // This launch is PlexAI: its fonts are looked up while the rest starts (only the instance pays
     // for them, not a launch that hands its command over).
     theme::prepare_fonts();
     // And the file icons' themes (Linux: gsettings), off the window's thread.
@@ -312,7 +314,7 @@ fn app() -> eframe::Result {
     unix::prepare_file_icons();
     // What an earlier update set aside (old programs, a Mac's old app, downloaded files).
     update::tidy();
-    // The command channel opens now, before the window: the browser's host that started MDM
+    // The command channel opens now, before the window: the browser's host that started PlexAI
     // waits for it, and what arrives meanwhile is handled at the first frame. Without it the
     // app still works; it just can't receive commands.
     let (tx, commands) = std::sync::mpsc::channel();
@@ -343,7 +345,7 @@ fn app() -> eframe::Result {
     if let Some(data) = mdm_ipc::data_dir() {
         mdm_crash::logs::init(&data, mdm_crash::logs::APP);
         tracing::info!(
-            "Mister Download Manager {} ({}) starting",
+            "PlexAI {} ({}) starting",
             help::VERSION,
             help::COMMIT
         );
@@ -356,7 +358,7 @@ fn app() -> eframe::Result {
         );
     }
     // Linux: the libraries the window loads when it opens (#265). Without them it can't open
-    // (winit stopped at start): MDM says what's missing, in its language, and how to install it.
+    // (winit stopped at start): PlexAI says what's missing, in its language, and how to install it.
     #[cfg(target_os = "linux")]
     {
         i18n::set_lang(loaded.settings.language.as_deref());
@@ -418,7 +420,7 @@ fn app() -> eframe::Result {
         event_loop_builder: unix::event_loop_hook(),
         ..Default::default()
     };
-    let result = renderer::run("misterdownloadmanager", &plan, options, move |cc| {
+    let result = renderer::run("plexai", &plan, options, move |cc| {
         #[cfg(windows)]
         win32::set_main_window(cc);
         scale::start(&cc.egui_ctx, z);

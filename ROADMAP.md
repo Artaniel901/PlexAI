@@ -513,6 +513,15 @@ These ship in a later version, when they're ready.
 - 🔄 In English, the list's dates on the system's 12- or 24-hour clock
   ([#392](https://github.com/anefzaoui/misterdownloadmanager/issues/392)): in review
 - 🔄 Help: when an antivirus or VirusTotal flags MDM
+- 🔄 Windows: finished downloads can be scanned by Microsoft Defender (Options → Downloads, off
+  until you turn it on; asked once): the result shows in Download complete and the list, and Open
+  waits for the scan and stays off after an alert. Downloads of several files (a torrent's folder)
+  are scanned too; Move/Rename, dragging the file out and a torrent's own file list wait for the
+  scan as Open does; a file finished while the question is asked waits for the answer; one
+  Defender couldn't finish scanning shows "Not scanned" and stays shut too (open it from its
+  folder if you trust it). A file whose "downloaded from the internet" mark the drive refused says
+  so in its log and Download complete, and the page it came from is marked without any login.
+  Built and tested; its windows not yet checked on screen
 - 🔄 Linux, what's left ([#164](https://github.com/anefzaoui/misterdownloadmanager/issues/164)):
   screen readers (Orca) reading MDM's windows; browsers installed as a Flatpak (Firefox from
   Flathub may reach MDM through the desktop, as the Snap does: to check); native Wayland windows

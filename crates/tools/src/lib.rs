@@ -28,10 +28,12 @@ use sha2::{Digest, Sha256};
 
 /// yt-dlp's release signing key, from its repository (`public.key`).
 const YTDLP_KEY: &str = include_str!("../keys/yt-dlp.asc");
-/// Mister Download Manager's release signing key (Ed25519, fingerprint
-/// 5826D399249DE856EA087D802E293C28E8A69D74): release.yml signs each release's SHA256SUMS.txt
-/// with it (the MDM_RELEASE_KEY secret), and MDM updates itself only from a list it signed.
-const MDM_KEY: &str = include_str!("../keys/mdm-release.asc");
+/// PlexAI's release signing key (Ed25519, fingerprint
+/// A6B29892100F2ACBC3CC6D9320411350CE77EE75, Artaniel901's): tools/installer/plexai/release.ps1
+/// signs each release's SHA256SUMS.txt with it, and PlexAI updates itself only from a list it
+/// signed. (Mister Download Manager's own key, keys/mdm-release.asc, stays for the verifier's
+/// tests: PlexAI never installs MDM's releases.)
+const PLEXAI_KEY: &str = include_str!("../keys/plexai-release.asc");
 /// Where releases come from.
 const RELEASES: &str = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest";
 
@@ -52,14 +54,14 @@ pub enum Error {
     /// A program chosen as yt-dlp or ffmpeg (`chosen`) didn't answer as one.
     #[error("this program isn't {0}")]
     NotTheProgram(&'static str),
-    /// A program chosen as a helper is a release MDM can't drive (#236: gallery-dl before 1.20).
+    /// A program chosen as a helper is a release PlexAI can't drive (#236: gallery-dl before 1.20).
     #[error("{name} {version} is too old: it needs {oldest} or newer")]
     TooOld {
         name: &'static str,
         version: String,
         oldest: &'static str,
     },
-    /// MDM's engine could not download it (its own words).
+    /// PlexAI's engine could not download it (its own words).
     #[error("{0}")]
     Download(String),
     /// The chosen network adapter is down or can't reach the server (#35).
@@ -107,10 +109,10 @@ pub fn signed_by_ytdlp(sums: &[u8], sig: &[u8]) -> bool {
     signed_by(YTDLP_KEY, sums, sig)
 }
 
-/// Whether `sums` (a release's SHA256SUMS.txt) carries a valid signature `sig` by Mister
-/// Download Manager's release key.
+/// Whether `sums` (a release's SHA256SUMS.txt) carries a valid signature `sig` by PlexAI's
+/// release key (the name is PlexAI's: its callers stay as they are).
 pub fn signed_by_mdm(sums: &[u8], sig: &[u8]) -> bool {
-    if signed_by(MDM_KEY, sums, sig) {
+    if signed_by(PLEXAI_KEY, sums, sig) {
         return true;
     }
     // Update now's end-to-end tests (feature `test-update`, never in a release): a fake
@@ -158,11 +160,11 @@ pub(crate) async fn signed_list(
     Ok(String::from_utf8_lossy(&sums).into_owned())
 }
 
-/// MDM's own name, sent when it fetches its helpers and its updates.
-pub const USER_AGENT: &str = concat!("MisterDownloadManager/", env!("CARGO_PKG_VERSION"));
+/// PlexAI's own name, sent when it fetches its helpers and its updates.
+pub const USER_AGENT: &str = concat!("PlexAI/", env!("CARGO_PKG_VERSION"));
 
-/// How MDM downloads its helpers and its updates: through its own engine (several connections,
-/// resumable), as MDM itself, through `proxy` (Options → Proxy / Socks).
+/// How PlexAI downloads its helpers and its updates: through its own engine (several connections,
+/// resumable), as PlexAI itself, through `proxy` (Options → Proxy / Socks).
 pub fn net(proxy: mdm_engine::Proxy) -> mdm_engine::Options {
     mdm_engine::Options {
         user_agent: USER_AGENT.to_owned(),
@@ -171,7 +173,7 @@ pub fn net(proxy: mdm_engine::Proxy) -> mdm_engine::Options {
     }
 }
 
-/// Download `url` into `path` with MDM's own engine (`net`: its connections, the user's proxy),
+/// Download `url` into `path` with PlexAI's own engine (`net`: its connections, the user's proxy),
 /// counting into `progress`, and accept it only when its SHA-256 is `expected` (the engine checks
 /// it, and so do we, on the finished file). An earlier attempt cut off is resumed from where it
 /// stopped. A file that doesn't match is removed.
@@ -241,7 +243,7 @@ pub fn sum_for(sums: &str, name: &str) -> Option<[u8; 32]> {
     })
 }
 
-/// The yt-dlp to use: the person's own (`chosen`), else MDM's install in `dir`
+/// The yt-dlp to use: the person's own (`chosen`), else PlexAI's install in `dir`
 /// (`dir/yt-dlp/current.json`), if any and still there; on Linux and macOS, else the system's.
 pub fn installed(dir: &Path) -> Option<Installed> {
     let own = chosen::chosen(dir, chosen::Helper::YtDlp).or_else(|| own_ytdlp(dir));
@@ -286,9 +288,9 @@ pub fn refreshable(dir: &Path) -> bool {
 }
 
 /// Install the latest yt-dlp release into `dir` unless the installed one is as new, the program
-/// downloaded with MDM's engine (`net`), counted into `progress`. Returns what is installed
-/// afterwards. A system copy doesn't count as installed here: this is the way to get MDM's own
-/// instead (Helpers), and MDM's own then wins ([`installed`]).
+/// downloaded with PlexAI's engine (`net`), counted into `progress`. Returns what is installed
+/// afterwards. A system copy doesn't count as installed here: this is the way to get PlexAI's own
+/// instead (Helpers), and PlexAI's own then wins ([`installed`]).
 pub async fn install_latest(
     dir: &Path,
     net: &mdm_engine::Options,
@@ -436,9 +438,13 @@ mod tests {
     }
 
     #[test]
-    fn mdm_releases_are_checked_against_mdms_own_key() {
-        let sums = include_bytes!("../tests/fixtures/mdm-SHA256SUMS.txt");
-        let sig = include_bytes!("../tests/fixtures/mdm-SHA256SUMS.txt.sig");
+    fn releases_are_checked_against_plexais_own_key() {
+        let sums = include_bytes!("../tests/fixtures/plexai-SHA256SUMS.txt");
+        let sig = include_bytes!("../tests/fixtures/plexai-SHA256SUMS.txt.sig");
+        // Mister Download Manager's own releases are not PlexAI's: never installed.
+        let mdm_sums = include_bytes!("../tests/fixtures/mdm-SHA256SUMS.txt");
+        let mdm_sig = include_bytes!("../tests/fixtures/mdm-SHA256SUMS.txt.sig");
+        assert!(!signed_by_mdm(mdm_sums, mdm_sig));
         assert!(signed_by_mdm(sums, sig));
         let mut forged = sums.to_vec();
         forged[0] = if forged[0] == b'0' { b'1' } else { b'0' };

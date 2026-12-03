@@ -28,7 +28,7 @@ pub enum TrayCmd {
     ShowDownload(u64),
 }
 
-/// Whether a tray shows MDM's icon at all, so hiding a window there can be undone. Windows and
+/// Whether a tray shows PlexAI's icon at all, so hiding a window there can be undone. Windows and
 /// macOS (the menu bar) always have one; on Linux only when a StatusNotifierItem host runs (#59),
 /// asked each time: it may come and go.
 pub fn available() -> bool {
@@ -38,7 +38,7 @@ pub fn available() -> bool {
     true
 }
 
-/// What the shell says of MDM's icon, asked by [`Tray::visible_now`] (Windows and macOS).
+/// What the shell says of PlexAI's icon, asked by [`Tray::visible_now`] (Windows and macOS).
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShellIcon {
@@ -53,7 +53,7 @@ pub struct ShellIcon {
 impl ShellIcon {
     /// Whether the icon can bring a hidden window back. One the shell holds is reachable even
     /// where the shell gives no place for it: the hidden icons behind ^, where Windows puts a
-    /// new icon (#545, #534, #527: MDM took a missing place for a missing icon and left the
+    /// new icon (#545, #534, #527: PlexAI took a missing place for a missing icon and left the
     /// window in the taskbar).
     pub fn reachable(self) -> bool {
         self.placed || self.held
@@ -204,7 +204,7 @@ impl Tray {
         };
         add(
             &menu,
-            crate::i18n::mark("Open Mister Download Manager"),
+            crate::i18n::mark("Open PlexAI"),
             TrayCmd::Show,
         );
         menu.append(&PredefinedMenuItem::separator()).ok();

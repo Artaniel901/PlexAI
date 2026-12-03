@@ -1,6 +1,6 @@
 {
-  "name": "Mister Download Manager",
-  "short_name": "MDM",
+  "name": "PlexAI",
+  "short_name": "PlexAI",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
