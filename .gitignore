@@ -24,3 +24,34 @@ node_modules/
 /.claude/worktrees/
 # Keys (API keys, signing keys): never committed.
 /k/
+
+# Secrets and private keys: never committed (PlexAI publish prep).
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.gpg
+secring.*
+# PlexAI release signing key lives outside this repo (D:\reverse-engineering\keys\plexai-gnupg); never copy it here.
+/keys/
+plexai-gnupg/
+.gnupg/
+
+# Build outputs and release artefacts
+/dist/
+/target/
+*.log
+setup*.exe
+*-setup.exe
+*.zip
+!crates/tools/tests/fixtures/*.zip
+*.msi
+
+# Local user data
+/data/
+/.claude/worktrees/
