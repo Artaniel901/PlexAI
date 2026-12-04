@@ -86,11 +86,18 @@ pub const RATIO: usize = 11;
 /// last slot, so a layout saved before it existed still means what it meant.
 pub const UPLOAD: usize = 12;
 
-/// IDM's default column widths (and ours for Added, room for a 12-hour clock's
-/// `Oct 28 9:05:01 AM 2026`, Source, Peers, Share ratio and Upload speed).
+/// IDM's default column widths, except Status, which holds PlexAI's Defender statuses ("Defender
+/// alert", "Not scanned"; user, 2026-12-04), and ours for Added, room for a 12-hour clock's
+/// `Oct 28 9:05:01 AM 2026`, Source, Peers, Share ratio and Upload speed.
 pub const DEFAULT_WIDTHS: [f32; COLS] = [
-    150.0, 20.0, 75.0, 65.0, 75.0, 95.0, 65.0, 200.0, 145.0, 62.0, 64.0, 92.0, 100.0,
+    150.0, 20.0, 75.0, 100.0, 75.0, 95.0, 65.0, 200.0, 145.0, 62.0, 64.0, 92.0, 100.0,
 ];
+/// The "Status" column's data slot.
+pub const STATUS: usize = 3;
+/// What the Status column was by default before PlexAI's Defender statuses (IDM's width): a
+/// layout saved with exactly this width never had the column resized, so it takes the new
+/// default (`apply`); any other width is the user's.
+const OLD_STATUS_WIDTH: f32 = 65.0;
 /// Default display order: Source first, then IDM's, a torrent's three columns after its rate, and
 /// Added after Last Try Date.
 const DEFAULT_ORDER: [usize; COLS] = [SOURCE, 0, 1, 2, 3, 4, 5, UPLOAD, PEERS, RATIO, 6, ADDED, 7];
@@ -308,6 +315,10 @@ impl ListState {
         for (c, default) in DEFAULT_WIDTHS.iter().enumerate() {
             self.widths[c] = l.widths.get(c).copied().unwrap_or(*default).max(MIN_WIDTH);
             self.visible[c] = l.visible.get(c).copied().unwrap_or(true);
+        }
+        // Status at IDM's old default was never resized: it takes the wider default now.
+        if self.widths[STATUS] == OLD_STATUS_WIDTH {
+            self.widths[STATUS] = DEFAULT_WIDTHS[STATUS];
         }
         self.visible[0] = true;
         self.sort = l.sort.filter(|(c, _)| *c < COLS);
@@ -1702,5 +1713,39 @@ mod tests {
         );
         assert_eq!(st.widths[SOURCE], 62.0, "the saved widths stay");
         assert_eq!(st.widths[ADDED], 145.0);
+    }
+    /// The Status column holds PlexAI's own words ("Defender alert", "Not scanned", "Deleted"):
+    /// 100 px by default, not IDM's 65.
+    #[test]
+    fn the_status_column_is_wide_enough_for_the_defender_statuses() {
+        assert_eq!(DEFAULT_WIDTHS[STATUS], 100.0);
+        assert_eq!(ListState::default().widths[STATUS], 100.0);
+    }
+
+    /// Every install saves its column widths: a Status still at IDM's old default (never resized)
+    /// takes the new one, a width the user set stays.
+    #[test]
+    fn a_saved_status_width_of_the_old_default_takes_the_new_one() {
+        let saved = |status: f32| {
+            let mut widths = DEFAULT_WIDTHS.to_vec();
+            widths[STATUS] = status;
+            widths[0] = 222.0;
+            Layout {
+                order: DEFAULT_ORDER.to_vec(),
+                widths,
+                visible: vec![true; COLS],
+                sort: None,
+            }
+        };
+        let mut st = ListState::default();
+        st.apply(saved(OLD_STATUS_WIDTH));
+        assert_eq!(st.widths[STATUS], 100.0, "never resized: the new default");
+        assert_eq!(st.widths[0], 222.0, "the other widths stay");
+        let mut st = ListState::default();
+        st.apply(saved(80.0));
+        assert_eq!(st.widths[STATUS], 80.0, "the user's width stays");
+        let mut st = ListState::default();
+        st.apply(saved(130.0));
+        assert_eq!(st.widths[STATUS], 130.0);
     }
 }
