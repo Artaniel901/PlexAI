@@ -2035,6 +2035,116 @@ pub fn message(ctx: &egui::Context, id: &str, title: &str, text: &str) -> Outcom
     )
 }
 
+// ---- Question with buttons, one of them safe (light) -------------------------------------------
+
+/// Which answer a light question box gives, for what was pressed in one frame. Enter, Escape and
+/// the window's close always answer `safe` (an Enter on a focused button also clicks that button
+/// in the same pass: it is not read as the button's answer); otherwise the button clicked, if any.
+pub fn pick(
+    enter: bool,
+    escape: bool,
+    closed: bool,
+    hit: Option<usize>,
+    safe: usize,
+) -> Option<usize> {
+    if enter || escape || closed {
+        Some(safe)
+    } else {
+        hit
+    }
+}
+
+/// [`message`]'s box (light, sized to its text, as wide as the longest of its paragraphs) with a
+/// centred row of `buttons` and one of them `safe`: Enter, Escape and the close box answer it,
+/// it has the keyboard focus (and its focus rectangle) when the box opens, and Tab and Space
+/// reach the others. The answer is the index of the button pressed. Each label is a source text,
+/// translated here, or one already translated.
+pub fn ask(
+    ctx: &egui::Context,
+    id: &str,
+    title: &str,
+    text: &str,
+    buttons: &[(&str, ButtonKind)],
+    safe: usize,
+) -> Outcome<usize> {
+    let longest = text
+        .split("\n\n")
+        .map(|s| s.chars().count())
+        .max()
+        .unwrap_or(0);
+    let width = (longest as f32 * 5.6 + 40.0).clamp(260.0, 480.0);
+    let extra = grow_extra(ctx, id);
+    let focused_key = egui::Id::unique(("ask-focused", id));
+    let out = window(
+        ctx,
+        id,
+        title,
+        [width, 80.0 + extra],
+        false,
+        winui::LIGHT_BG(),
+        |ui, o| {
+            let p = ui.painter().clone();
+            let lines = winui::paragraph(
+                &p,
+                o.x + 16.0,
+                o.y + 24.0,
+                text,
+                winui::LIGHT_TEXT(),
+                o.x + width - 16.0,
+                13.0,
+            );
+            grow_to(ui.ctx(), id, lines, 1);
+            // Read before the buttons are drawn: a focused button consumes Enter.
+            let (enter, escape) = ui.input(|i| {
+                (
+                    i.key_pressed(egui::Key::Enter),
+                    i.key_pressed(egui::Key::Escape),
+                )
+            });
+            let widths: Vec<f32> = buttons
+                .iter()
+                .map(|(l, _)| winui::button_width(&p, l, 73.0))
+                .collect();
+            let total = widths.iter().sum::<f32>() + 8.0 * widths.len().saturating_sub(1) as f32;
+            let mut x = ((width - total) / 2.0).floor();
+            let first = !ui
+                .ctx()
+                .data(|d| d.get_temp::<bool>(focused_key).unwrap_or(false));
+            let mut hit = None;
+            for (i, ((label, kind), w)) in buttons.iter().zip(&widths).enumerate() {
+                let resp = winui::button_light(
+                    ui,
+                    r(o, x, 47.0 + extra, *w, 21.0),
+                    label,
+                    *kind,
+                    i == safe,
+                );
+                if first && i == safe {
+                    resp.request_focus();
+                }
+                if resp.clicked() {
+                    hit = Some(i);
+                }
+                x += w + 8.0;
+            }
+            ui.ctx().data_mut(|d| d.insert_temp(focused_key, true));
+            match pick(enter, escape, false, hit, safe) {
+                Some(i) => Outcome::Done(i),
+                None => Outcome::Open,
+            }
+        },
+    );
+    let out = match out {
+        Outcome::Closed => Outcome::Done(safe),
+        other => other,
+    };
+    if !matches!(out, Outcome::Open) {
+        // The next box with this id starts with its focus again.
+        ctx.data_mut(|d| d.remove::<bool>(focused_key));
+    }
+    out
+}
+
 // ---- Download limit reached (light) ---------------------------------------------------------
 
 /// "Show warning before stopping downloads" (Scheduler → Download limits): says the limit was

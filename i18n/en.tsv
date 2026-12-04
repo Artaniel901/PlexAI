@@ -19,6 +19,18 @@
 #. where a magnet's peers came from: the DHT; {n} = the computers it knows now; {peers} = "3 peers"
 #. {n} = a number (keep the braces as they are)
 @plural	DHT, {n} node: {peers}|DHT, {n} nodes: {peers}	DHT, {n} node: {peers}|DHT, {n} nodes: {peers}
+#. count in flagged.rs
+#. {n} is how many files the download has; never shown for one
+#. {n} = a number (keep the braces as they are)
+@plural	Delete its {n} file permanently?|Delete its {n} files permanently?	Delete its {n} file permanently?|Delete its {n} files permanently?
+#. count in flagged.rs
+#. {n} is how many files the download has, {file} the download's name; never shown for one; use your language's quotation marks
+#. {n} = a number (keep the braces as they are)
+@plural	Delete the {n} file of “{file}” permanently?|Delete the {n} files of “{file}” permanently?	Delete the {n} file of “{file}” permanently?|Delete the {n} files of “{file}” permanently?
+#. count in flagged.rs
+#. button: delete {n} files; never shown for one
+#. {n} = a number (keep the braces as they are)
+@plural	Delete {n} file|Delete {n} files	Delete {n} file|Delete {n} files
 #. count in extracting archives (a download's log, the Archive password window)
 #. in a download's log: {n} is a number of files, {folder} where they went
 #. {n} = a number (keep the braces as they are)
@@ -272,6 +284,10 @@
 #. text in remote.rs
 #. remote control page (on a phone): a magnet link or .torrent file was added; PlexAI reads the torrent's files first
 	Added. PlexAI is reading the torrent: it joins the list in a moment.	Added. PlexAI is reading the torrent: it joins the list in a moment.
+#. text in flagged.rs
+	Adding the torrent again gets it back.	Adding the torrent again gets it back.
+#. text in flagged.rs
+	Adding the torrent again gets them back.	Adding the torrent again gets them back.
 #. text in the Batch download window; text in a dialog box; label in the Options window; text in a download's progress window
 #. noun: the web address (URL)
 #. column title: the web address (URL)
@@ -833,7 +849,7 @@
 #. text in the Options window
 	Default max. conn. number	Default max. conn. number
 #. text in the download list (sizes, speeds, status)
-#. a download's status: finished, but Microsoft Defender (the antivirus) raised an alert about the file; short, the list's Status column is narrow
+#. a download's status: finished, but Microsoft Defender (the antivirus) raised an alert about the file; short: the Status column is 100 px by default, about 14 Latin letters
 	Defender alert	Defender alert
 #. message or event log entry in the main window; button in a dialog box; button in the Options window; button in rssdlg.rs
 #. button: deletes the category
@@ -844,6 +860,15 @@
 	Delete archives after extracting	Delete archives after extracting
 #. window title in a dialog box
 	Delete category	Delete category
+#. text in flagged.rs
+#. button, verb: delete the flagged file
+	Delete file	Delete file
+#. text in flagged.rs
+#. window title: the box that asks to delete the file Microsoft Defender flagged
+	Delete flagged file	Delete flagged file
+#. text in flagged.rs
+#. asks whether to delete the finished file Microsoft Defender flagged; "it" is the file
+	Delete it permanently?	Delete it permanently?
 #. message or event log entry in the main window; text in the Scheduler window
 	Delete queue	Delete queue
 #. text in a dialog box
@@ -860,6 +885,15 @@
 	Delete the selected downloads (asks first)	Delete the selected downloads (asks first)
 #. what a keyboard shortcut does in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 	Delete the selected downloads and their files (asks first)	Delete the selected downloads and their files (asks first)
+#. text in flagged.rs
+#. {file} is the file name; use your language's quotation marks
+	Delete “{file}” permanently?	Delete “{file}” permanently?
+#. text in the download list (sizes, speeds, status)
+#. a download's status: its file, flagged by Microsoft Defender (the antivirus), was deleted from the disk; the row stays; short: the Status column is 100 px by default, about 14 Latin letters
+	Deleted	Deleted
+#. text in flagged.rs
+#. event log entry: the finished file was deleted from the disk, at the user's choice, after Microsoft Defender (the antivirus) raised an alert about it
+	Deleted permanently after Microsoft Defender's alert	Deleted permanently after Microsoft Defender's alert
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Denmark	Denmark
@@ -1011,6 +1045,8 @@
 #. text in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 #. Check for updates, while Update now downloads; {percent} like "42%"
 	Downloading the update... {percent}	Downloading the update... {percent}
+#. text in flagged.rs
+	Downloading the video again gets it back.	Downloading the video again gets it back.
 #. text in helpers.rs
 #. {name} = yt-dlp or ffmpeg; {n} of {total} = which helper of how many; {percent} = how far, e.g. 45%
 #. {name} = a file name; {n} = a number (keep the braces as they are)
@@ -1590,6 +1626,9 @@
 #. text in extracting archives (a download's log, the Archive password window)
 #. why an archive wasn't extracted (after "Couldn't extract {name}: ")
 	it needs a password	it needs a password
+#. text in flagged.rs
+#. a deleted file is not moved to the Recycle Bin
+	It skips the Recycle Bin.	It skips the Recycle Bin.
 #. text in the Add torrent window
 #. Torrent settings, under "Find peers on the local network"
 	It tells the computers on your network which torrents you have.	It tells the computers on your network which torrents you have.
@@ -1636,6 +1675,9 @@
 	Kazakhstan	Kazakhstan
 #. text in a dialog box; text in a download's progress window; text in the Add torrent window
 	KBytes/sec	KBytes/sec
+#. text in flagged.rs
+#. button: leave the flagged file where it is; the safe answer, Enter and Escape choose it
+	Keep	Keep
 #. text in the Options window
 #. checkbox: closing keeps PlexAI running, in the notification area when available or else the taskbar, instead of quitting
 	Keep running when closing the window	Keep running when closing the window
@@ -1873,7 +1915,7 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Micronesia	Micronesia
-#. message or event log entry in the main window
+#. message or event log entry in the main window; text in flagged.rs
 	Microsoft Defender	Microsoft Defender
 #. text in scan.rs
 #. about a finished download: the antivirus scan did not finish (it timed out or could not be run), so the file was never checked; PlexAI refuses to open it, and the user may open it from its folder if they trust where it came from
@@ -1884,6 +1926,12 @@
 #. text in scan.rs
 #. about a finished download: Microsoft Defender (Windows' antivirus) is checking the file; PlexAI's Open button works again once it is done
 	Microsoft Defender is scanning this file. It can be opened when the scan is done.	Microsoft Defender is scanning this file. It can be opened when the scan is done.
+#. text in flagged.rs
+#. about one file; the antivirus' answer doesn't say whether it found a threat or just failed to scan
+	Microsoft Defender reported a threat in it, or could not finish scanning it.	Microsoft Defender reported a threat in it, or could not finish scanning it.
+#. text in flagged.rs
+#. about several files; the antivirus' answer doesn't say whether it found a threat or just failed to scan
+	Microsoft Defender reported a threat in them, or could not finish scanning them.	Microsoft Defender reported a threat in them, or could not finish scanning them.
 #. text in scan.rs
 #. about a finished download: the antivirus either found malware or failed to scan (its answer doesn't say which); PlexAI refuses to open the file; Windows Security is the name of Windows' app
 	Microsoft Defender reported a threat in this file, or could not finish scanning it. PlexAI won't open it: check Windows Security first.	Microsoft Defender reported a threat in this file, or could not finish scanning it. PlexAI won't open it: check Windows Security first.
@@ -2167,7 +2215,7 @@
 #. text in a download's Properties window
 	not one server (peers, or a helper's)	not one server (peers, or a helper's)
 #. text in the download list (sizes, speeds, status)
-#. a download's status: finished, but Microsoft Defender (the antivirus) could not check the file; short, the list's Status column is narrow
+#. a download's status: finished, but Microsoft Defender (the antivirus) could not check the file; short: the Status column is 100 px by default, about 14 Latin letters
 	Not scanned	Not scanned
 #. text in debrid.rs
 #. Options → Accounts: the service doesn't take this file host (shouldn't happen when signing in)
@@ -2179,6 +2227,9 @@
 	Note: Internet servers may break connection when the speed is too limited! Thus it's not\nrecommended to use Speed Limiter to download from servers that do not support\n"resume" feature.	Note: Internet servers may break connection when the speed is too limited! Thus it's not\nrecommended to use Speed Limiter to download from servers that do not support\n"resume" feature.
 #. text in the Options window
 	Note: These settings don't relate to queue processing	Note: These settings don't relate to queue processing
+#. text in flagged.rs
+#. event log entry: the user asked to delete the file Microsoft Defender flagged, but it was no longer in its folder
+	Nothing deleted: the file was no longer in its folder	Nothing deleted: the file was no longer in its folder
 #. message or event log entry in the main window
 	Nothing to download in {item}: drop links, a .torrent file, or a list of addresses (.txt, .ef2).	Nothing to download in {item}: drop links, a .torrent file, or a list of addresses (.txt, .ef2).
 #. text in the Scheduler window
@@ -2411,6 +2462,9 @@
 #. text in unix.rs
 #. Linux, at start, on the terminal and in a message box: a library the window needs isn't installed; {libraries} = its file names (libxkbcommon-x11.so.0…), left as they are
 	PlexAI can't open its window: this system lacks {libraries}.	PlexAI can't open its window: this system lacks {libraries}.
+#. text in flagged.rs
+#. about a downloaded image gallery (gallery-dl) Microsoft Defender flagged: its folder can hold other files, so PlexAI deletes none of them
+	PlexAI can't tell this gallery's pictures from other files in its folder, so it doesn't delete them. Open the folder to delete them yourself.	PlexAI can't tell this gallery's pictures from other files in its folder, so it doesn't delete them. Open the folder to delete them yourself.
 #. text in remote.rs
 #. remote control page (on a phone): the address typed isn't one PlexAI downloads (not http, https, ftp or magnet)
 	PlexAI cannot download this address.	PlexAI cannot download this address.
@@ -2579,6 +2633,10 @@
 #. message or event log entry in the main window
 #. window title, verb: download the file again from the start
 	Redownload	Redownload
+#. text in flagged.rs
+	Redownload in the right-click menu gets it back.	Redownload in the right-click menu gets it back.
+#. text in flagged.rs
+	Redownload in the right-click menu gets them back.	Redownload in the right-click menu gets them back.
 #. text in a download's Properties window
 	Referer:	Referer:
 #. button in rssdlg.rs
@@ -2724,7 +2782,7 @@
 #. asked once, after the first finished download; Microsoft Defender is Windows' antivirus; "Options → Downloads" is where the setting is
 	Scan finished downloads with Microsoft Defender? PlexAI then opens a file only once its scan is done, and not at all after an alert. A large file takes a while to scan. A scan that finds nothing is no proof a file is safe. You can change this in Options → Downloads.	Scan finished downloads with Microsoft Defender? PlexAI then opens a file only once its scan is done, and not at all after an alert. A large file takes a while to scan. A scan that finds nothing is no proof a file is safe. You can change this in Options → Downloads.
 #. text in the download list (sizes, speeds, status)
-#. a download's status: finished, and the antivirus is checking the file
+#. a download's status: finished, and the antivirus is checking the file; short: the Status column is 100 px by default, about 14 Latin letters
 #. the trailing ... means it is still going on: keep it
 	Scanning...	Scanning...
 #. tab in the Scheduler window
@@ -3402,6 +3460,9 @@
 	These settings are unavailable when "Show download complete dialog" is turned on	These settings are unavailable when "Show download complete dialog" is turned on
 #. text in helpers.rs
 	They keep downloading if you close this window.	They keep downloading if you close this window.
+#. text in flagged.rs
+#. deleted files are not moved to the Recycle Bin, several
+	They skip the Recycle Bin.	They skip the Recycle Bin.
 #. text in a dialog box
 	This address is already in the list of downloads:	This address is already in the list of downloads:
 #. message or event log entry in the main window
@@ -4017,7 +4078,7 @@
 #. text in a download's Properties window
 #. a kind of file, by its extension: {ext} = "ZIP", "PDF"…
 	{ext} File	{ext} File
-#. message or event log entry in the main window
+#. message or event log entry in the main window; text in flagged.rs
 #. {error} = an error message (keep the braces as they are)
 	{file} could not be deleted from the disk: {error}	{file} could not be deleted from the disk: {error}
 #. text in a dialog box
@@ -4177,6 +4238,12 @@
 #. an error: {what} = a helper program (yt-dlp, ffmpeg), {error} = why
 #. {error} = an error message (keep the braces as they are)
 	{what} could not be installed: {error}	{what} could not be installed: {error}
+#. text in flagged.rs
+#. {file} is the file name; use your language's quotation marks
+	“{file}” is no longer in its folder, so there was nothing to delete.	“{file}” is no longer in its folder, so there was nothing to delete.
+#. text in flagged.rs
+#. {file} is the file name; use your language's quotation marks; shown when another program has the file open
+	“{file}” was not deleted: another program has it open. Close that program and try again, or delete the file from its folder.	“{file}” was not deleted: another program has it open. Close that program and try again, or delete the file from its folder.
 #. column title in the download list in the download list
 #. past participle: when the download was added
 column	Added	Added
@@ -4699,6 +4766,10 @@ menu	Dark Mode support	Dark Mode support
 #. verb: deletes the category
 #. verb: deletes the queue
 menu	Delete	Delete
+#. menu command in the main window
+#. right-click menu: permanently delete the file of a download Microsoft Defender (the antivirus) raised an alert about
+#. the trailing ... means it opens a window: keep it
+menu	Delete flagged file...	Delete flagged file...
 #. menu command in the main window
 menu	Delete from queue	Delete from queue
 #. menu command in the main window

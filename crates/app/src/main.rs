@@ -18,6 +18,7 @@ mod extension;
 mod extractq;
 mod fileicons;
 mod find;
+mod flagged;
 mod gallerydlg;
 mod grabber;
 mod headless;

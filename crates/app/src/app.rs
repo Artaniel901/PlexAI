@@ -121,6 +121,9 @@ enum Cmd {
     /// View → Language...: the language picker.
     ChooseLanguage,
     Open,
+    /// Right-click → Delete flagged file...: delete the file Microsoft Defender raised an alert
+    /// about, after asking (crate::flagged).
+    DeleteFlagged,
     OpenWith,
     OpenFolder,
     Properties,
@@ -222,6 +225,8 @@ fn can_move(i: &Item) -> bool {
     i.live.is_none()
         && (i.status == Status::Complete || i.downloaded == 0)
         && !scan_pending(i)
+        // Its file was deleted (crate::flagged): the row has nothing to move.
+        && !i.file_deleted
 }
 
 fn scan_pending(i: &Item) -> bool {
@@ -579,6 +584,8 @@ pub struct App {
     last_find: Option<crate::find::Query>,
     /// A message with OK: its window title and message: "Cannot find …", an export that failed…
     notice: Option<(&'static str, String)>,
+    /// The offers to delete a file Microsoft Defender flagged, and the box on screen for them.
+    flagged: crate::flagged::Boxes,
     /// Why the last save of the download list failed (told once per reason).
     save_failed: Option<String>,
     /// Finished files being moved (Move/Rename, Properties → Move): where to, and the answer.
@@ -1190,6 +1197,7 @@ impl App {
             find: None,
             last_find: None,
             notice: None,
+            flagged: Default::default(),
             save_failed: None,
             moving: Vec::new(),
             turn_off: None,
@@ -2037,7 +2045,7 @@ impl App {
             && self
                 .items
                 .iter()
-                .any(|i| i.torrent.is_some() && i.status == Status::Complete);
+                .any(|i| i.torrent.is_some() && i.status == Status::Complete && !i.file_deleted);
         // A torrent being checked (a Recheck of one that isn't running, its action still going,
         // or its result not read yet) needs the session too: stopped as idle after a minute,
         // the check died where it was and the list said "Checking 17%" for good.
@@ -2113,6 +2121,26 @@ impl App {
             // starts again (renderer.rs).
             #[cfg(gpu)]
             "renderer-lost" if crate::offscreen() => crate::renderer::test_device_lost(),
+            // Off-screen test copies: the offer to delete a file Microsoft Defender flagged, for
+            // the newest download with an alert (they only show windows; nothing is deleted
+            // but by a click on Delete file).
+            "defender-alert" | "delete-flagged" | "flagged-menu" if crate::offscreen() => {
+                let flagged = self
+                    .items
+                    .iter()
+                    .rev()
+                    .find(|i| i.scan == Some(crate::scan::Status::Attention))
+                    .map(|i| i.id);
+                match (window, flagged) {
+                    ("defender-alert", Some(id)) => self.flagged.queue(id),
+                    ("delete-flagged", Some(id)) => self.run(Cmd::DeleteFlagged, Some(id), ctx),
+                    ("flagged-menu", Some(id)) => {
+                        self.selection.set(id);
+                        self.open_popup(Popup::Item(Some(id)), Pos2::new(300.0, 170.0));
+                    }
+                    _ => {}
+                }
+            }
             "helpers" => self.helpers = Some(crate::helpers::Helpers::new()),
             "torrent-settings" => self.run(Cmd::TorrentSettings, None, ctx),
             // The first download's: Add trackers (a torrent), its right-click menu.
@@ -3738,6 +3766,7 @@ impl App {
         let limits = self.settings.sharing_limits();
         self.items
             .iter()
+            .filter(|i| !i.file_deleted)
             .filter(|i| {
                 i.status != Status::Complete
                     || (self.settings.torrent_keep_sharing
@@ -3757,7 +3786,7 @@ impl App {
         let limits = self.settings.sharing_limits();
         self.items
             .iter()
-            .filter(|i| i.status == Status::Complete)
+            .filter(|i| i.status == Status::Complete && !i.file_deleted)
             .filter_map(|i| i.torrent.as_ref().map(|t| (t, i.downloaded)))
             .filter(|(t, done)| crate::torrents::sharing_limit_reached(t, *done, limits).is_none())
             .map(|(t, _)| t.hash.clone())
@@ -4021,6 +4050,10 @@ impl App {
         let limit = self.settings.speed_limit();
         let (host, rt) = (self.torrent_host.clone(), self.rt.clone());
         let Some(item) = self.item(id) else { return };
+        // Its files were deleted (crate::flagged): there is nothing to seed.
+        if item.file_deleted {
+            return;
+        }
         // An explicit Start on a completed download means seed it, even when automatic
         // keep sharing is off. It remains in the session until Stop or a sharing limit.
         let share = auto_share
@@ -4315,6 +4348,15 @@ impl App {
             return;
         };
         if self.torrent_host.busy(&spec.hash) {
+            return;
+        }
+        // A torrent whose files were deleted (crate::flagged) never goes back into the session
+        // by itself: no recheck, no change of its files.
+        if matches!(
+            act,
+            crate::torrents::Act::Recheck | crate::torrents::Act::Choose { .. }
+        ) && self.item(id).is_some_and(|i| i.file_deleted)
+        {
             return;
         }
         self.torrent_host.act(&self.rt, known, &spec, act);
@@ -5295,6 +5337,11 @@ impl App {
                     self.open_item(id);
                 }
             }
+            Cmd::DeleteFlagged => {
+                if let Some(id) = target {
+                    self.ask_delete_flagged(id);
+                }
+            }
             Cmd::Properties => {
                 if let Some(id) = target {
                     self.properties(id);
@@ -5583,6 +5630,8 @@ impl App {
     fn scan_finished(&mut self, id: u64) {
         let Some(item) = self.item(id) else { return };
         item.scan = None;
+        // A new finish: the file is there again (crate::flagged).
+        crate::flagged::forget_deleted(item);
         if !item.dest.exists() || !crate::scan::available() {
             return;
         }
@@ -5670,15 +5719,12 @@ impl App {
                     None => scan.text().to_owned(),
                 });
             }
-            let name = crate::i18n::isolate(&item.file_name);
             if let Some(detail) = detail {
                 tracing::warn!("Microsoft Defender scan of download {id}: {scan:?}, {detail}");
             }
+            // The alert, said in a box that also offers to delete the file (crate::flagged).
             if scan == Scan::Attention && !self.headless {
-                self.notice = Some((
-                    crate::i18n::mark("Microsoft Defender"),
-                    format!("{name}: {}", scan.text()),
-                ));
+                self.flagged.queue(id);
             }
             self.dirty = true;
         }
@@ -6306,6 +6352,8 @@ impl App {
         let it = (chosen.len() == 1).then(|| chosen[0]);
         let sel = it.is_some();
         let done = it.is_some_and(|i| i.status == Status::Complete);
+        // Its file was deleted after Microsoft Defender's alert (crate::flagged): nothing to open.
+        let opens = done && !it.is_some_and(|i| i.file_deleted);
         let live = it.is_some_and(|i| i.live.is_some());
         let any = !chosen.is_empty();
         let any_live = chosen.iter().any(|i| i.live.is_some());
@@ -6339,15 +6387,25 @@ impl App {
         let redo = it.is_some_and(|i| self.can_redownload(i.id));
         let extractable = chosen.iter().any(|i| {
             i.status == Status::Complete
+                && !i.file_deleted
                 && i.torrent.is_none()
                 && i.video.is_none()
                 && crate::extractq::archive_name(&i.file_name)
         });
+        // The right-clicked download's alert, when its file may be deleted (crate::flagged).
+        let flagged = id
+            .and_then(|id| self.items.iter().find(|i| i.id == id))
+            .is_some_and(|i| {
+                matches!(
+                    crate::flagged::offer(i),
+                    crate::flagged::Offer::Delete { .. }
+                )
+            });
         let torrent = it.and_then(|i| i.torrent.as_ref().map(|t| (i, t)));
         let mut entries = vec![
             // i18n: verb: opens the downloaded file
-            I("Open", Cmd::Open, done, false),
-            I("Open with...", Cmd::OpenWith, done, false),
+            I("Open", Cmd::Open, opens, false),
+            I("Open with...", Cmd::OpenWith, opens, false),
             // A torrent's folder is there while it downloads (#354).
             I(
                 "Open folder",
@@ -6404,6 +6462,13 @@ impl App {
             // i18n: noun: opens the download's Properties window
             I("Properties", Cmd::Properties, sel, false),
         ];
+        // Always there, after Open folder; greyed unless Microsoft Defender raised an alert about
+        // the download's file and it is still there.
+        entries.insert(
+            3,
+            // i18n: right-click menu: permanently delete the file of a download Microsoft Defender (the antivirus) raised an alert about
+            I("Delete flagged file...", Cmd::DeleteFlagged, flagged, false),
+        );
         // A torrent's own actions (#39), after Verify checksum.
         if let Some((i, spec)) = torrent {
             let busy = self.torrent_host.busy(&spec.hash);
@@ -6436,7 +6501,7 @@ impl App {
                         I(
                             "Recheck files",
                             Cmd::TorrentRecheck,
-                            !busy && i.status != Status::Queued,
+                            !busy && i.status != Status::Queued && !i.file_deleted,
                             false,
                         ),
                         // i18n: right-click → Torrent: ask the torrent's trackers for peers again now
@@ -7932,6 +7997,7 @@ impl App {
         item.status = Status::Stopped;
         item.error = None;
         item.scan = None;
+        crate::flagged::forget_deleted(item);
         // An earlier scan's answer, still to come, no longer counts.
         item.scan_ticket = 0;
         item.note(crate::i18n::t("Downloading again from the start"));
@@ -8519,6 +8585,7 @@ impl App {
         {
             self.notice = None;
         }
+        self.flagged_frame(ctx);
         if !self.torrents_started {
             self.torrents_started = true;
             // The handlers follow the exe (a portable copy may have moved).
@@ -8913,6 +8980,78 @@ impl App {
             }
         }
         self.complete = keep;
+    }
+}
+
+impl App {
+    /// The offers to delete a file Microsoft Defender flagged (crate::flagged): the next box
+    /// comes up when none is open, and an answer is carried out. Nothing is deleted but by a
+    /// click on Delete file.
+    fn flagged_frame(&mut self, ctx: &egui::Context) {
+        use crate::flagged::Answer;
+        let items = &self.items;
+        self.flagged.next(|id| {
+            let i = items.iter().find(|i| i.id == id)?;
+            Some(crate::flagged::Found {
+                name: i.file_name.clone(),
+                folder: i.dest.clone(),
+                ticket: i.scan_ticket,
+                offer: crate::flagged::offer(i),
+                gallery: i.gallery.is_some(),
+            })
+        });
+        match self.flagged.show(ctx) {
+            Some(Answer::Delete { id, ticket }) => self.delete_flagged(id, ticket),
+            Some(Answer::OpenFolder(path)) => dialogs::show_in_folder(&path),
+            Some(Answer::Closed) | None => {}
+        }
+    }
+
+    /// Right-click → Delete flagged file...: its confirmation, or (the files are not there any
+    /// more) what that comes to, said.
+    fn ask_delete_flagged(&mut self, id: u64) {
+        use crate::flagged::Offer;
+        let Some(item) = self.items.iter().find(|i| i.id == id) else {
+            return;
+        };
+        let (ticket, name) = (item.scan_ticket, item.file_name.clone());
+        match crate::flagged::offer(item) {
+            Offer::Delete { files: 0, .. } => self.delete_flagged(id, ticket),
+            Offer::Delete { files, back } => self.flagged.confirm(id, ticket, name, files, back),
+            Offer::FolderOnly | Offer::None => {}
+        }
+    }
+
+    /// Delete download `id`'s flagged files, the user having answered Delete for the alert
+    /// `ticket` (crate::flagged::delete_item checks it is still that alert and only touches the
+    /// download's own files). A torrent's session lets go of its files first. What it came to is
+    /// said when it was not a plain success; the row stays in the list.
+    fn delete_flagged(&mut self, id: u64, ticket: u64) {
+        let (host, rt) = (self.torrent_host.clone(), self.rt.clone());
+        let Some(item) = self.item(id) else { return };
+        let (name, dest) = (item.file_name.clone(), item.dest.clone());
+        let release = |i: &Item| {
+            // The session holds its files open while it has the torrent (it also lets go of it).
+            if let (Some(spec), Some(t)) = (&i.torrent, host.get()) {
+                let hash = spec.hash.clone();
+                let _ = rt.block_on(async move {
+                    tokio::time::timeout(Duration::from_secs(5), t.remove(&hash, false)).await
+                });
+            }
+        };
+        let Some(d) = crate::flagged::delete_item(item, ticket, release) else {
+            return;
+        };
+        self.dirty = true;
+        if matches!(
+            d,
+            crate::flagged::Deleted::Done | crate::flagged::Deleted::Gone
+        ) {
+            // Its Download complete window has nothing left to offer; no scan's answer is due.
+            self.complete.retain(|c| c.id != id);
+            self.scans.forget(id);
+        }
+        self.flagged.result(id, name, dest, &d);
     }
 }
 
@@ -9624,5 +9763,16 @@ mod scan_move_tests {
             it.scan = scan;
             assert_eq!(can_move(&it), moves, "{scan:?}");
         }
+    }
+
+    /// A row whose flagged file was deleted (crate::flagged) has nothing to move.
+    #[test]
+    fn a_deleted_file_is_not_moved() {
+        let url = url::Url::parse("https://example.org/a.bin").unwrap();
+        let mut it = Item::new(1, url, "a.bin".into(), crate::model::Category::General);
+        it.status = Status::Complete;
+        assert!(can_move(&it));
+        it.file_deleted = true;
+        assert!(!can_move(&it));
     }
 }

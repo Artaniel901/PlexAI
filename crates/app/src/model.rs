@@ -418,6 +418,11 @@ pub struct Item {
     /// Microsoft Defender's scan of the finished file (crate::scan): none when scans are off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scan: Option<crate::scan::Status>,
+    /// The user deleted the file Microsoft Defender flagged, from the offer's box or the
+    /// right-click menu (crate::flagged): the row stays, its Status says "Deleted". Cleared when
+    /// the download is fetched again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub file_deleted: bool,
     /// The scan whose answer counts (a newer one replaces it); memory only.
     #[serde(skip)]
     pub scan_ticket: u64,
@@ -726,6 +731,7 @@ impl Item {
             context: Default::default(),
             notices: Vec::new(),
             scan: None,
+            file_deleted: false,
             scan_ticket: 0,
             open_unscanned: Default::default(),
         }
@@ -970,17 +976,19 @@ impl Item {
             return crate::i18n::t("Verifying...").into();
         }
         match self.status {
+            // i18n: a download's status: its file, flagged by Microsoft Defender (the antivirus), was deleted from the disk; the row stays; short: the Status column is 100 px by default, about 14 Latin letters
+            Status::Complete if self.file_deleted => crate::i18n::t("Deleted").into(),
             Status::Complete => match self.scan {
                 Some(crate::scan::Status::Queued | crate::scan::Status::Scanning) => {
-                    // i18n: a download's status: finished, and the antivirus is checking the file
+                    // i18n: a download's status: finished, and the antivirus is checking the file; short: the Status column is 100 px by default, about 14 Latin letters
                     crate::i18n::t("Scanning...").into()
                 }
                 Some(crate::scan::Status::Attention) => {
-                    // i18n: a download's status: finished, but Microsoft Defender (the antivirus) raised an alert about the file; short, the list's Status column is narrow
+                    // i18n: a download's status: finished, but Microsoft Defender (the antivirus) raised an alert about the file; short: the Status column is 100 px by default, about 14 Latin letters
                     crate::i18n::t("Defender alert").into()
                 }
                 Some(crate::scan::Status::Failed) => {
-                    // i18n: a download's status: finished, but Microsoft Defender (the antivirus) could not check the file; short, the list's Status column is narrow
+                    // i18n: a download's status: finished, but Microsoft Defender (the antivirus) could not check the file; short: the Status column is 100 px by default, about 14 Latin letters
                     crate::i18n::t("Not scanned").into()
                 }
                 // i18n: a download's status (state it is in, not a command): finished
@@ -1294,6 +1302,16 @@ mod tests {
         assert_eq!(it.status_text(), "Not scanned");
         it.scan = Some(Scan::NoThreat);
         assert_eq!(it.status_text(), "Complete");
+        // The file was deleted after the alert: the row stays and says so.
+        it.scan = None;
+        it.file_deleted = true;
+        assert_eq!(it.status_text(), "Deleted");
+        it.status = Status::Stopped;
+        assert_ne!(
+            it.status_text(),
+            "Deleted",
+            "only a finished download is Deleted"
+        );
     }
 
     /// A list saved before scans, and a scan's result, both read back.

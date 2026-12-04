@@ -1250,4 +1250,75 @@ mod glyph_tests {
             report.join("\n")
         );
     }
+    /// What a catalog says for `source` (its English when it has no row or an empty one, as the
+    /// app shows it).
+    fn translated(code: &str, source: &str) -> String {
+        let file = Path::new(ROOT).join("i18n").join(format!("{code}.tsv"));
+        std::fs::read_to_string(file)
+            .unwrap()
+            .lines()
+            .filter(|l| !l.starts_with('#') && !l.starts_with('@'))
+            .filter_map(|l| {
+                let mut f = l.split('\t').skip(1);
+                (f.next()? == source).then(|| f.next().unwrap_or_default().to_owned())
+            })
+            .find(|t| !t.is_empty())
+            .unwrap_or_else(|| source.to_owned())
+    }
+
+    /// The Status column's 100 px (its cells start 6 px in and keep 8 px free at the right) show
+    /// PlexAI's own statuses whole, in English and in every catalog, long languages and right to
+    /// left ones included.
+    #[test]
+    fn the_status_labels_fit_the_status_column_in_every_language() {
+        let room = crate::list::DEFAULT_WIDTHS[crate::list::STATUS] - 6.0 - 8.0;
+        let labels = ["Scanning...", "Defender alert", "Not scanned", "Deleted"];
+        let family = egui::FontFamily::Name("tahoma".into());
+        let mut too_wide = Vec::new();
+        let mut skipped = Vec::new();
+        for code in languages() {
+            let text = catalog(&code);
+            let ctx = egui::Context::default();
+            super::fonts(&ctx, &code, false);
+            let mut out = ctx.run_ui(Default::default(), |_| {});
+            out.textures_delta.clear();
+            let letters: Vec<char> = text
+                .chars()
+                .filter(|c| c.is_alphabetic() && !c.is_ascii())
+                .take(200)
+                .collect();
+            let id = egui::FontId::new(11.0, family.clone());
+            let has_script = ctx.fonts_mut(|f| {
+                letters.is_empty()
+                    || letters.iter().filter(|c| f.has_glyph(&id, **c)).count() * 10
+                        >= letters.len() * 9
+            });
+            if !has_script {
+                skipped.push(code);
+                continue;
+            }
+            let mut measured = Vec::new();
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                for label in labels {
+                    let shown = translated(&code, label);
+                    let w = ui
+                        .painter()
+                        .layout_no_wrap(shown.clone(), id.clone(), egui::Color32::BLACK)
+                        .size()
+                        .x;
+                    measured.push((shown, w));
+                }
+            });
+            out.textures_delta.clear();
+            for (shown, w) in measured {
+                if w > room {
+                    too_wide.push(format!("{code}: {shown:?} is {w:.1} px, room is {room}"));
+                }
+            }
+        }
+        if !skipped.is_empty() {
+            eprintln!("no font for these languages' script here, not measured: {skipped:?}");
+        }
+        assert!(too_wide.is_empty(), "too wide:\n{}", too_wide.join("\n"));
+    }
 }

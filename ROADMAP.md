@@ -522,6 +522,15 @@ These ship in a later version, when they're ready.
   folder if you trust it). A file whose "downloaded from the internet" mark the drive refused says
   so in its log and Download complete, and the page it came from is marked without any login.
   Built and tested; its windows not yet checked on screen
+- 🔄 Windows: after Microsoft Defender's alert, the same box asks whether to delete the file
+  (**Delete file** / **Keep**; Keep is the default, and Enter, Esc and the close button all mean
+  Keep), and **Delete flagged file...** in the right-click menu asks again later. The file is
+  deleted permanently, only the download's own files (a torrent's, as its .torrent lists them;
+  never a whole folder; a gallery's folder is only shown), and the row stays in the list as
+  "Deleted". A file another program has open is said, not deleted. The Status column is 100 px
+  wide by default, so "Defender alert" and "Not scanned" show whole (a layout saved with the old
+  65 px takes the new width; a width you set stays). Built and tested; checked in off-screen
+  captures, still to check on screen
 - 🔄 Linux, what's left ([#164](https://github.com/anefzaoui/misterdownloadmanager/issues/164)):
   screen readers (Orca) reading MDM's windows; browsers installed as a Flatpak (Firefox from
   Flathub may reach MDM through the desktop, as the Snap does: to check); native Wayland windows
