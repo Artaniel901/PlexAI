@@ -37,3 +37,7 @@ Alamat bantuan (Help) masih membuka halaman bantuan MDM, karena isinya berlaku s
 $env:Path = "D:\DevTools\rust\cargo\bin;$env:Path"
 cargo build --release -p mdm-app -p mdm-nmhost -p mdm-cli -p mdm-mcp
 ```
+
+## Gambar GitHub
+
+`docs/images/social-preview-plexai.png` (1280x640) adalah pratinjau sosial repositori; unggah lewat Settings, Social preview. `docs/images/plexai-main.webp` dan `plexai-progress.webp` adalah tangkapan layar di README, diambil dari build ini dengan `tools/lab/docs-shots.ps1` (data demo, tanpa data pengguna; `cap-own.ps1` dijalankan sadar-DPI, karena PrintWindow dari proses yang tidak sadar-DPI menghasilkan gambar hitam di layar berskala 150%).

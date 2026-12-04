@@ -11,13 +11,19 @@
   <a href="https://github.com/sponsors/anefzaoui"><img src="https://img.shields.io/badge/Support-Mister%20Download%20Manager's%20creator-ea4aaa?style=flat-square&logo=githubsponsors&logoColor=white" alt="Support Mister Download Manager's creator on GitHub Sponsors" height="28"></a>
 </p>
 
-Created by [Artaniel901](https://github.com/Artaniel901).
+Created by [Artaniel901](https://github.com/Artaniel901) ([PlexAI on the portfolio](https://portfolio-artaniel901.vercel.app/#plexai)).
 
 PlexAI started as a small Windows download manager in C#. This version merges it with
 [Mister Download Manager](https://github.com/anefzaoui/misterdownloadmanager) (MDM) by
 Ahmed Nefzaoui: MDM's Rust engine, windows and every one of its features, with PlexAI's name, look
 and its own additions on top. Most of what PlexAI can do comes from MDM, so this repository is a
 fork of MDM and keeps its history, licence and credits.
+
+## Screenshots
+
+![PlexAI's main window in its default charcoal and cyan theme, with a list of downloads](docs/images/plexai-main.webp)
+
+![PlexAI's progress window for one download, with its eight connections](docs/images/plexai-progress.webp)
 
 ## What PlexAI adds to MDM
 
