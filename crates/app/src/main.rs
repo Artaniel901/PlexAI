@@ -119,8 +119,30 @@ pub fn offscreen() -> bool {
 /// address came from it, and was fetched).
 pub fn clipboard_text() -> Option<String> {
     read_clipboard(offscreen(), || {
-        arboard::Clipboard::new().ok()?.get_text().ok()
+        with_clipboard(|| arboard::Clipboard::new().ok()?.get_text().ok())?
     })
+}
+
+/// Run `use_it` while no other thread of this program has the system clipboard open through
+/// arboard, or give up (None) after a couple of seconds so a stuck reader never holds a window.
+/// Windows lets several threads of one process open the clipboard at once (arboard opens it with
+/// no owner window), and one thread closing it frees the converted text another is still reading:
+/// the heap corruption (0xC0000374) that killed `cargo test` when many tests read the clipboard.
+fn with_clipboard<T>(use_it: impl FnOnce() -> T) -> Option<T> {
+    static OPEN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let limit = std::time::Duration::from_secs(2);
+    let start = std::time::Instant::now();
+    let _held = loop {
+        match OPEN.try_lock() {
+            Ok(held) => break held,
+            Err(std::sync::TryLockError::Poisoned(p)) => break p.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) if start.elapsed() < limit => {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        }
+    };
+    Some(use_it())
 }
 
 fn read_clipboard(off: bool, read: impl FnOnce() -> Option<String>) -> Option<String> {
@@ -139,9 +161,12 @@ pub fn copy_text(ctx: &egui::Context, text: String) {
 /// and true).
 pub fn set_clipboard(text: &str) -> bool {
     match write_clipboard(offscreen(), text.to_owned()) {
-        Some(text) => arboard::Clipboard::new()
-            .and_then(|mut c| c.set_text(text))
-            .is_ok(),
+        Some(text) => with_clipboard(|| {
+            arboard::Clipboard::new()
+                .and_then(|mut c| c.set_text(text))
+                .is_ok()
+        })
+        .unwrap_or(false),
         None => true,
     }
 }
