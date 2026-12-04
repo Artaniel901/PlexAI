@@ -27,11 +27,12 @@ $cargoToml = Join-Path $root "Cargo.toml"
 
 if ($Version) {
   if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') { throw "version must look like 1.2.3" }
-  $text = Get-Content $cargoToml -Raw
+  # Cargo.toml is UTF-8 without a BOM: Windows PowerShell would read it in the ANSI code page.
+  $text = Get-Content $cargoToml -Raw -Encoding UTF8
   $new = [regex]::Replace($text, '(?m)^version\s*=\s*"[^"]+"', "version = `"$Version`"", 1)
   [IO.File]::WriteAllText($cargoToml, $new)
 }
-$version = [regex]::Match((Get-Content $cargoToml -Raw), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+$version = [regex]::Match((Get-Content $cargoToml -Raw -Encoding UTF8), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
 "PlexAI $version"
 
 $gpg = (Get-Command gpg -ErrorAction SilentlyContinue).Source
@@ -64,8 +65,12 @@ $homeDir = (Resolve-Path $KeyHome).Path
 if ($homeDir -match '^([A-Za-z]):\\(.*)$') { $homeDir = "/" + $Matches[1].ToLower() + "/" + ($Matches[2] -replace '\\', '/') }
 & $gpg --homedir $homeDir --batch --yes --pinentry-mode loopback --passphrase "" --detach-sign --local-user $Fingerprint --output "$sums.sig" $sums
 if ($LASTEXITCODE) { throw "signing SHA256SUMS.txt failed" }
+# gpg reports a good signature on stderr, which Windows PowerShell turns into an error under "Stop".
+$ErrorActionPreference = "Continue"
 & $gpg --homedir $homeDir --batch --verify "$sums.sig" $sums 2>&1 | Out-Null
-if ($LASTEXITCODE) { throw "the signature of SHA256SUMS.txt doesn't verify" }
+$verified = $LASTEXITCODE
+$ErrorActionPreference = "Stop"
+if ($verified) { throw "the signature of SHA256SUMS.txt doesn't verify" }
 
 @"
 PlexAI $version
