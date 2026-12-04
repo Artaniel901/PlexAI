@@ -98,21 +98,31 @@ fn own_files_listed(
     // A folder: only a torrent's, and only the files its metadata names.
     i.torrent.as_ref()?;
     let canon = std::fs::canonicalize(dest).ok()?;
+    // Only the files the user chose to download (indexes into the whole list, as `dest_for`).
+    let chosen = i.torrent.as_ref().and_then(|t| t.files.as_deref());
     let mut files = Vec::new();
-    for entry in listing?.into_iter().filter(|f| !f.padding) {
-        // Never a path that climbs out of the folder (or starts anew).
-        if !entry
-            .path
-            .components()
-            .all(|c| matches!(c, std::path::Component::Normal(_)))
-        {
+    let mut refused = 0;
+    for (n, entry) in listing?.into_iter().enumerate() {
+        if entry.padding || chosen.is_some_and(|c| !c.contains(&n)) {
             continue;
         }
         let path = dest.join(&entry.path);
-        // Resolved, it must be a file inside the folder (a link out of it is not its own).
-        if std::fs::canonicalize(&path).is_ok_and(|c| c.starts_with(&canon) && c.is_file()) {
+        // Never a path that climbs out of the folder (or starts anew); resolved, it must be a
+        // file inside the folder (a link out of it is not its own).
+        let inside = entry
+            .path
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+            && std::fs::canonicalize(&path).is_ok_and(|c| c.starts_with(&canon) && c.is_file());
+        if inside {
             files.push(path);
+        } else if std::fs::symlink_metadata(&path).is_ok() {
+            refused += 1;
         }
+    }
+    // Files are there but none may be touched: not "gone", the folder is only shown.
+    if files.is_empty() && refused > 0 {
+        return None;
     }
     Some(files)
 }
@@ -147,16 +157,17 @@ pub enum Deleted {
     Done,
     /// There was nothing to delete: the files were not there.
     Gone,
-    /// Another program has this file open; it stays.
-    Locked(PathBuf),
-    Failed(PathBuf, String),
+    /// Another program has this file open; it stays. The count: the files already deleted.
+    Locked(PathBuf, usize),
+    /// As Locked, for any other reason (its text); the count: the files already deleted.
+    Failed(PathBuf, String, usize),
 }
 
 /// Delete these files permanently (not to the Recycle Bin), files only, one by one: those that
 /// can go, go; the first that can't is the answer, and it stays where it is.
 pub fn delete_files(paths: &[PathBuf]) -> Deleted {
     let mut deleted = 0;
-    let mut first_left = None;
+    let mut first_left: Option<(PathBuf, bool, String)> = None;
     for path in paths {
         let result = if std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) {
             Err(std::io::Error::other("it is a folder"))
@@ -169,19 +180,16 @@ pub fn delete_files(paths: &[PathBuf]) -> Deleted {
             Err(e) => {
                 first_left.get_or_insert_with(|| {
                     // ERROR_SHARING_VIOLATION (32), ERROR_LOCK_VIOLATION (33), access denied (5).
-                    if matches!(e.raw_os_error(), Some(32 | 33 | 5))
-                        || e.kind() == std::io::ErrorKind::PermissionDenied
-                    {
-                        Deleted::Locked(path.clone())
-                    } else {
-                        Deleted::Failed(path.clone(), e.to_string())
-                    }
+                    let locked = matches!(e.raw_os_error(), Some(32 | 33 | 5))
+                        || e.kind() == std::io::ErrorKind::PermissionDenied;
+                    (path.clone(), locked, e.to_string())
                 });
             }
         }
     }
     match first_left {
-        Some(left) => left,
+        Some((path, true, _)) => Deleted::Locked(path, deleted),
+        Some((path, false, error)) => Deleted::Failed(path, error, deleted),
         None if deleted > 0 => Deleted::Done,
         None => Deleted::Gone,
     }
@@ -220,7 +228,7 @@ pub fn after_delete(i: &mut Item, d: &Deleted) {
                 "Nothing deleted: the file was no longer in its folder",
             ));
         }
-        Deleted::Locked(_) | Deleted::Failed(..) => return,
+        Deleted::Locked(..) | Deleted::Failed(..) => return,
     }
     i.file_deleted = true;
     i.scan = None;
@@ -375,7 +383,35 @@ pub fn delete_label(files: usize) -> String {
     }
 }
 
-fn locked_text(file: &str) -> String {
+/// After a stop on a locked or failed file: how many of the download's other files went already
+/// (empty when none did).
+fn already_deleted(n: usize) -> String {
+    if n == 0 {
+        return String::new();
+    }
+    crate::i18n::fmt(
+        // i18n: {n} is how many other files of the download were deleted before one could not be; shown after the sentence about that file
+        &crate::i18n::tn(
+            n as u64,
+            "{n} other file was already deleted.",
+            "{n} other files were already deleted.",
+        ),
+        &[("n", &crate::i18n::integer(n as u64))],
+    )
+}
+
+fn with_already_deleted(text: String, n: usize) -> String {
+    match already_deleted(n) {
+        s if s.is_empty() => text,
+        s => format!("{text}\n\n{s}"),
+    }
+}
+
+fn locked_text(file: &str, deleted: usize) -> String {
+    with_already_deleted(locked_sentence(file), deleted)
+}
+
+fn locked_sentence(file: &str) -> String {
     crate::i18n::fmt(
         // i18n: {file} is the file name; use your language's quotation marks; shown when another program has the file open
         crate::i18n::t(
@@ -393,10 +429,13 @@ fn gone_text(file: &str) -> String {
     )
 }
 
-fn failed_text(file: &str, error: &str) -> String {
-    crate::i18n::fmt(
-        crate::i18n::t("{file} could not be deleted from the disk: {error}"),
-        &[("file", &crate::i18n::isolate(file)), ("error", error)],
+fn failed_text(file: &str, error: &str, deleted: usize) -> String {
+    with_already_deleted(
+        crate::i18n::fmt(
+            crate::i18n::t("{file} could not be deleted from the disk: {error}"),
+            &[("file", &crate::i18n::isolate(file)), ("error", error)],
+        ),
+        deleted,
     )
 }
 
@@ -418,9 +457,10 @@ enum Kind {
     Folder {
         gallery: bool,
     },
-    Locked(PathBuf),
+    /// A file stayed; the count: the download's files deleted before it.
+    Locked(PathBuf, usize),
     Gone,
-    Failed(PathBuf, String),
+    Failed(PathBuf, String, usize),
 }
 
 /// A box that is open: for download `id`, whose alert was scan `ticket`'s.
@@ -524,8 +564,8 @@ impl Boxes {
         let kind = match d {
             Deleted::Done => return,
             Deleted::Gone => Kind::Gone,
-            Deleted::Locked(p) => Kind::Locked(p.clone()),
-            Deleted::Failed(p, e) => Kind::Failed(p.clone(), e.clone()),
+            Deleted::Locked(p, n) => Kind::Locked(p.clone(), *n),
+            Deleted::Failed(p, e, n) => Kind::Failed(p.clone(), e.clone(), *n),
         };
         self.put(Open {
             id,
@@ -608,16 +648,16 @@ impl Boxes {
                     &open.folder,
                 )
             }
-            Kind::Locked(path) => folder_and_ok(
+            Kind::Locked(path, n) => folder_and_ok(
                 "flagged-locked",
                 crate::i18n::mark("Delete flagged file"),
-                &locked_text(&file_of(path)),
+                &locked_text(&file_of(path), *n),
                 path,
             ),
-            Kind::Failed(path, error) => folder_and_ok(
+            Kind::Failed(path, error, n) => folder_and_ok(
                 "flagged-failed",
                 crate::i18n::mark("Delete flagged file"),
-                &failed_text(&file_of(path), error),
+                &failed_text(&file_of(path), error, *n),
                 path,
             ),
             Kind::Gone => match ask(
@@ -820,7 +860,7 @@ mod tests {
             .open(&it.dest)
             .unwrap();
         let d = delete_files(&[it.dest.clone()]);
-        assert_eq!(d, Deleted::Locked(it.dest.clone()));
+        assert_eq!(d, Deleted::Locked(it.dest.clone(), 0));
         after_delete(&mut it, &d);
         assert!(it.dest.exists());
         assert!(!it.file_deleted);
@@ -851,7 +891,18 @@ mod tests {
             .map(|n| folder.join(n))
             .collect();
         let d = delete_files(&paths);
-        assert_eq!(d, Deleted::Locked(folder.join("b.bin")));
+        assert_eq!(d, Deleted::Locked(folder.join("b.bin"), 2));
+        assert_eq!(
+            locked_text("b.bin", 2),
+            format!(
+                "{}\n\n2 other files were already deleted.",
+                locked_sentence("b.bin")
+            )
+        );
+        assert!(locked_text("b.bin", 1).ends_with("1 other file was already deleted."));
+        assert_eq!(locked_text("b.bin", 0), locked_sentence("b.bin"));
+        assert!(!failed_text("b.bin", "boom", 0).contains("already deleted"));
+        assert!(failed_text("b.bin", "boom", 3).ends_with("3 other files were already deleted."));
         assert!(!folder.join("a.bin").exists());
         assert!(folder.join("b.bin").exists());
         assert!(!folder.join("c.bin").exists());
@@ -893,7 +944,7 @@ mod tests {
         // Not even asked to: the file API takes files only.
         assert!(matches!(
             delete_files(std::slice::from_ref(&folder)),
-            Deleted::Failed(..) | Deleted::Locked(_)
+            Deleted::Failed(..) | Deleted::Locked(..)
         ));
         assert!(folder.join("a.bin").exists());
     }
@@ -959,6 +1010,72 @@ mod tests {
             "its own empty sub-folder goes"
         );
         assert!(folder.exists(), "the folder holding a stray file stays");
+    }
+
+    fn listed(path: &str, padding: bool) -> mdm_torrent::FileEntry {
+        mdm_torrent::FileEntry {
+            path: path.into(),
+            size: 1,
+            padding,
+        }
+    }
+
+    fn torrent_item(folder: &std::path::Path) -> Item {
+        let url = url::Url::parse("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567")
+            .unwrap();
+        let mut it = Item::new(1, url, folder.to_path_buf(), Category::General);
+        it.status = Status::Complete;
+        it.scan = Some(Scan::Attention);
+        it.torrent = Some(torrent_spec(folder));
+        it
+    }
+
+    /// SF-1: only the files the user chose to download are the download's own (as `dest_for`
+    /// counts them: indexes into the whole list, padding included).
+    #[test]
+    fn a_partial_selection_leaves_the_unselected_files_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("pack");
+        std::fs::create_dir(&folder).unwrap();
+        for n in ["a.bin", "b.bin", "c.bin"] {
+            std::fs::write(folder.join(n), b"x").unwrap();
+        }
+        let mut it = torrent_item(&folder);
+        // Index 1 is padding: "c.bin" is index 3, "b.bin" index 2.
+        let listing = vec![
+            listed("a.bin", false),
+            listed(".pad", true),
+            listed("b.bin", false),
+            listed("c.bin", false),
+        ];
+        it.torrent.as_mut().unwrap().files = Some(vec![0, 3]);
+        let files = own_files_listed(&it, Some(listing.clone())).unwrap();
+        assert_eq!(files, vec![folder.join("a.bin"), folder.join("c.bin")]);
+        let d = delete_files(&files);
+        assert_eq!(d, Deleted::Done);
+        assert!(folder.join("b.bin").exists(), "the unselected file stays");
+        // None chosen specially: all of them.
+        it.torrent.as_mut().unwrap().files = None;
+        let all = own_files_listed(&it, Some(listing)).unwrap();
+        assert_eq!(all, vec![folder.join("b.bin")], "only what exists");
+    }
+
+    /// Edge: listed files that exist but are all refused (outside the folder) are not "gone":
+    /// the row is not Deleted, the folder is only shown.
+    #[test]
+    fn listed_files_that_are_all_refused_are_not_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("pack");
+        std::fs::create_dir(&folder).unwrap();
+        let outside = dir.path().join("outside.txt");
+        std::fs::write(&outside, b"not the torrent's").unwrap();
+        let it = torrent_item(&folder);
+        let refused = vec![listed("../outside.txt", false)];
+        assert_eq!(own_files_listed(&it, Some(refused)), None);
+        // Listed but not there at all: nothing to delete, which is Gone.
+        let missing = vec![listed("a.bin", false)];
+        assert_eq!(own_files_listed(&it, Some(missing)), Some(Vec::new()));
+        assert!(outside.exists());
     }
 
     /// 3: serde keeps the state; a list saved before it loads as false.

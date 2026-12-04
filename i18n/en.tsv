@@ -81,6 +81,10 @@
 #. in a download's log, after extracting
 #. {n} = a number (keep the braces as they are)
 @plural	{n} file had the name of a file there already and was numbered|{n} files had the name of a file there already and were numbered	{n} file had the name of a file there already and was numbered|{n} files had the name of a file there already and were numbered
+#. count in flagged.rs
+#. {n} is how many other files of the download were deleted before one could not be; shown after the sentence about that file
+#. {n} = a number (keep the braces as they are)
+@plural	{n} other file was already deleted.|{n} other files were already deleted.	{n} other file was already deleted.|{n} other files were already deleted.
 #. count in the Add torrent window
 #. a number of peers (computers sharing a torrent), after where they came from
 #. {n} = a number (keep the braces as they are)
